@@ -1,0 +1,102 @@
+import AppKit
+import SwiftUI
+import CodexIslandCore
+
+@main
+struct CodexIslandMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem?
+    private var store: IslandStore!
+    private var notchController: NotchController?
+    private var settingsWindow: NSWindow?
+    private var hotKey: GlobalHotKey?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        store = IslandStore()
+        notchController = NotchController(store: store)
+        setupStatusItem()
+        store.start()
+        notchController?.showCompact()
+        registerHotKey()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        hotKey?.unregister()
+    }
+
+    private func registerHotKey() {
+        let key = GlobalHotKey()
+        key.registerOptionD { [weak self] in
+            self?.notchController?.toggleVisibility()
+        }
+        hotKey = key
+    }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.image = NSImage(
+                systemSymbolName: "circle.hexagongrid.fill",
+                accessibilityDescription: "Codex Island"
+            )
+            button.image?.isTemplate = true
+        }
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r"))
+        menu.addItem(NSMenuItem(title: "Expand Island", action: #selector(expandIsland), keyEquivalent: "e"))
+        let toggle = NSMenuItem(
+            title: "Show / Hide Island (⌥D)",
+            action: #selector(toggleIsland),
+            keyEquivalent: "d"
+        )
+        toggle.keyEquivalentModifierMask = [.option]
+        menu.addItem(toggle)
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "Quit Codex Island", action: #selector(quit), keyEquivalent: "q"))
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func refresh() {
+        store.refreshNow()
+    }
+
+    @objc private func expandIsland() {
+        notchController?.expand()
+    }
+
+    @objc private func toggleIsland() {
+        notchController?.toggleVisibility()
+    }
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let view = SettingsView(store: store)
+            let hosting = NSHostingController(rootView: view)
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Codex Island Settings"
+            window.styleMask = [.titled, .closable]
+            window.setContentSize(NSSize(width: 480, height: 300))
+            window.center()
+            settingsWindow = window
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+}

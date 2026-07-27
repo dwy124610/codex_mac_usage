@@ -14,7 +14,7 @@ Ship a standalone, lightweight macOS Dynamic Island (notch) app that shows local
 | Data source | Local direct read (same sources as `codex_usage_mobile` agent) |
 | Island UX | Compact always-on; expand on hover/click |
 | Quota UI | Show **5h / weekly used % only** — **no `resetsAt`, no reset countdown** |
-| Notch plumbing | DynamicNotchKit (MIT), not a custom NSPanel and not Atoll source |
+| Notch plumbing | Lightweight custom NSPanel (DynamicNotchKit requires full Xcode macros) |
 | License | MIT |
 
 ## Non-goals (v1)
@@ -94,9 +94,8 @@ Internal parsers may still see `resetsAt` in CodexBar JSON for freshness validat
 ## Dependencies
 
 - macOS 14+
-- SwiftUI + AppKit bridge as needed for menu bar
-- [DynamicNotchKit](https://github.com/MrKai77/DynamicNotchKit) (MIT) for notch/floating window
-- No other heavy frameworks
+- SwiftUI + AppKit for menu bar and notch panel
+- No third-party packages required for v1 (DynamicNotchKit deferred — needs full Xcode for SwiftUI macros)
 
 ## Failure behavior
 
