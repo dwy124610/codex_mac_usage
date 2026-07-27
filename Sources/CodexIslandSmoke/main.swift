@@ -3,12 +3,17 @@ import CodexIslandCore
 
 @main
 struct CodexIslandSmoke {
-    static func main() throws {
+    static func main() async throws {
         var failures = 0
         failures += runQuotaTests()
+        failures += runOpenCodeQuotaTests()
         failures += runTokenTests()
         failures += runTokenIndexTests()
         failures += runTaskTests()
+        failures += runUnifiedSnapshotTests()
+        failures += runOpenCodePaginationTests()
+        failures += await runUsageCoordinatorEnablementTests()
+        failures += runSingleInstanceTests()
         failures += runOpenCodeLiveSmoke()
         failures += runLiveSmoke()
         if failures > 0 {
@@ -43,6 +48,41 @@ struct CodexIslandSmoke {
         n += check(snap2.windows.isEmpty, "stale windows dropped")
         n += check(health2.errorCode == .sourceUnavailable, "stale health code")
         print("quota fixtures ok")
+        return n
+    }
+
+    static func runOpenCodeQuotaTests() -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-07-28T00:00:00Z")!
+        let json = """
+        [{"provider":"opencodego","source":"local","usage":{"tertiary":{"resetsAt":"2026-08-26T15:13:59Z","windowMinutes":43200,"usedPercent":14.2},"secondary":{"resetsAt":"2026-08-02T23:59:59Z","windowMinutes":10080,"usedPercent":27.7},"primary":{"resetsAt":"2026-07-28T04:50:43Z","windowMinutes":300,"usedPercent":36.6},"updatedAt":"2026-07-27T23:59:09Z"}}]
+        """
+        let (snapshot, health) = OpenCodeQuotaCollector.parse(
+            data: Data(json.utf8),
+            now: now
+        )
+        n += check(health.status == .ok, "OpenCode quota health")
+        n += check(snapshot.percent(for: .fiveHour) == 36.6, "OpenCode five-hour quota")
+        n += check(snapshot.percent(for: .weekly) == 27.7, "OpenCode weekly quota")
+        n += check(
+            snapshot.resetsAt(for: .weekly) == ISO8601Parsing.date(from: "2026-08-02T23:59:59Z"),
+            "OpenCode weekly reset"
+        )
+        n += check(
+            !snapshot.windows.contains(where: { $0.usedPercent == 14.2 }),
+            "OpenCode monthly window excluded"
+        )
+
+        let stale = """
+        [{"provider":"opencodego","source":"local","usage":{"secondary":{"resetsAt":"2026-08-02T23:59:59Z","windowMinutes":10080,"usedPercent":27.7},"updatedAt":"2026-07-27T23:30:00Z"}}]
+        """
+        let (staleSnapshot, staleHealth) = OpenCodeQuotaCollector.parse(
+            data: Data(stale.utf8),
+            now: now
+        )
+        n += check(staleSnapshot.windows.isEmpty, "stale OpenCode quota dropped")
+        n += check(staleHealth.errorCode == .sourceUnavailable, "stale OpenCode quota health")
+        print("OpenCode quota fixtures ok")
         return n
     }
 
@@ -207,6 +247,225 @@ struct CodexIslandSmoke {
         n += check(TitleSanitizer.sanitize("path/x") == "", "sanitize path")
         print("task fixtures ok")
         return n
+    }
+
+    static func runUnifiedSnapshotTests() -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
+        let codexTasks = [
+            IslandTask(
+                id: "codex-old",
+                title: "Codex old",
+                startedAt: now.addingTimeInterval(-300),
+                lastActivityAt: now.addingTimeInterval(-40),
+                source: .codex
+            ),
+            IslandTask(
+                id: "codex-new",
+                title: "Codex new",
+                startedAt: now.addingTimeInterval(-200),
+                lastActivityAt: now.addingTimeInterval(-20),
+                source: .codex
+            ),
+        ]
+        let openCodeTasks = [
+            IslandTask(
+                id: "opencode-newest",
+                title: "OpenCode newest",
+                startedAt: now.addingTimeInterval(-100),
+                lastActivityAt: now.addingTimeInterval(-10),
+                source: .opencode
+            ),
+        ]
+        let codex = SourceSnapshot(
+            source: .codex,
+            rollingUsage: .empty(now: now),
+            minuteUsage: [
+                MinuteUsagePoint(minuteStart: now, totalTokens: 100),
+            ],
+            hourSummary: HourUsageSummary(
+                totalTokens: 100,
+                estimatedUSD: 1,
+                costPartial: false
+            ),
+            tasks: codexTasks
+        )
+        let opencode = SourceSnapshot(
+            source: .opencode,
+            rollingUsage: .empty(now: now),
+            minuteUsage: [
+                MinuteUsagePoint(minuteStart: now, totalTokens: 200),
+            ],
+            hourSummary: HourUsageSummary(
+                totalTokens: 200,
+                estimatedUSD: 2,
+                costPartial: true
+            ),
+            tasks: openCodeTasks
+        )
+
+        let merged = UnifiedSnapshot.merge(codex: codex, opencode: opencode, now: now)
+        n += check(merged.combinedHourSummary.totalTokens == 300, "combined hour tokens")
+        n += check(merged.combinedHourSummary.estimatedUSD == 3, "combined hour cost")
+        n += check(merged.combinedHourSummary.costPartial, "combined hour partial cost")
+        n += check(merged.allTasks.first?.id == "opencode-newest", "tasks sorted by latest activity")
+
+        let visible = merged.visibleTasks(limit: 2)
+        n += check(visible.count == 2, "visible task limit")
+        n += check(Set(visible.map(\.source)) == Set([.codex, .opencode]), "visible tasks balance sources")
+        let chartSeries = merged.chartSeries
+        n += check(chartSeries.map(\.source) == [.codex, .opencode], "chart series source order")
+        n += check(chartSeries.map { $0.points.first?.totalTokens ?? 0 } == [100, 200], "chart series stay separate")
+        print("unified snapshot fixtures ok")
+        return n
+    }
+
+    static func runOpenCodePaginationTests() -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
+        let nowMS = Int64(now.timeIntervalSince1970 * 1000)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return check(false, "create OpenCode fixture directory \(error)")
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let databaseURL = directory.appendingPathComponent("opencode.db")
+        var sql = """
+        CREATE TABLE session (
+          id TEXT PRIMARY KEY,
+          parent_id TEXT,
+          title TEXT NOT NULL,
+          cost REAL DEFAULT 0 NOT NULL,
+          tokens_input INTEGER DEFAULT 0 NOT NULL,
+          tokens_output INTEGER DEFAULT 0 NOT NULL,
+          tokens_reasoning INTEGER DEFAULT 0 NOT NULL,
+          tokens_cache_read INTEGER DEFAULT 0 NOT NULL,
+          time_created INTEGER NOT NULL
+        );
+        CREATE TABLE message (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          time_created INTEGER NOT NULL,
+          data TEXT NOT NULL
+        );
+        INSERT INTO session (id, parent_id, title, time_created) VALUES
+          ('root', NULL, 'Root task', \(nowMS - 60_000)),
+          ('child', 'root', 'Child task', \(nowMS - 55_000));
+        BEGIN;
+        """
+        for index in 0 ..< 5_002 {
+            let sessionID = index.isMultiple(of: 2) ? "root" : "child"
+            let timestamp = nowMS - 50_000 + Int64(index)
+            let json = """
+            {"role":"assistant","cost":0.001,"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":0,"write":0}},"modelID":"fixture-model","providerID":"fixture-provider","time":{"created":\(timestamp),"completed":\(timestamp + 1)}}
+            """
+            sql += "INSERT INTO message VALUES ('msg-\(String(format: "%05d", index))','\(sessionID)',\(timestamp),'\(json)');\n"
+        }
+        sql += "COMMIT;\n"
+
+        do {
+            try runSQLite(databaseURL: databaseURL, sql: sql)
+        } catch {
+            return check(false, "create OpenCode fixture DB \(error)")
+        }
+
+        let collector = OpenCodeCollector()
+        let initialStarted = Date()
+        n += check(collector.openDatabase(userDefinedPath: databaseURL.path), "open paged OpenCode fixture")
+        n += check(Date().timeIntervalSince(initialStarted) < 3, "paged OpenCode fixture loads under 3s")
+        let initial = collector.snapshot(now: now)
+        n += check(collector.events.count == 5_002, "all OpenCode messages loaded \(collector.events.count)")
+        n += check(initial.rollingUsage.totalTokens == 10_004, "root and child tokens counted \(initial.rollingUsage.totalTokens)")
+        n += check(Set(collector.events.map(\.sessionID)) == Set(["root", "child"]), "root and child sessions retained")
+
+        let incrementalTimestamp = nowMS - 500
+        let incrementalJSON = """
+        {"role":"assistant","cost":0.001,"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":0,"write":0}},"modelID":"fixture-model","providerID":"fixture-provider","time":{"created":\(incrementalTimestamp),"completed":\(incrementalTimestamp + 1)}}
+        """
+        do {
+            try runSQLite(
+                databaseURL: databaseURL,
+                sql: "INSERT INTO message VALUES ('msg-later','child',\(incrementalTimestamp),'\(incrementalJSON)');"
+            )
+        } catch {
+            return check(false, "append OpenCode fixture message \(error)")
+        }
+        let updated = collector.snapshot(now: now)
+        n += check(collector.events.count == 5_003, "incremental OpenCode message loaded once \(collector.events.count)")
+        n += check(updated.rollingUsage.totalTokens == 10_006, "incremental child tokens counted \(updated.rollingUsage.totalTokens)")
+        print("OpenCode pagination fixtures ok")
+        return n
+    }
+
+    static func runUsageCoordinatorEnablementTests() async -> Int {
+        var n = 0
+        n += check(OpenCodeDefaults.isEnabled(storedValue: nil), "OpenCode defaults enabled")
+        n += check(!OpenCodeDefaults.isEnabled(storedValue: false), "OpenCode explicit disable retained")
+        let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let paths = AppPaths(
+            codexBarHistory: missing.appendingPathComponent("codex.json"),
+            codexHome: missing.appendingPathComponent("codex"),
+            codexBarCLI: missing.appendingPathComponent("CodexBarCLI")
+        )
+        let coordinator = UsageCoordinator(
+            paths: paths,
+            tokens: TokensCollector(),
+            openCodeCollector: OpenCodeCollector(),
+            openCodeEnabled: false
+        )
+
+        let disabled = await coordinator.collect(now: now)
+        n += check(disabled.sources[.opencode] == nil, "disabled OpenCode source omitted")
+
+        await coordinator.setOpenCodeEnabled(
+            true,
+            databasePath: missing.appendingPathComponent("missing.db").path
+        )
+        let enabledMissing = await coordinator.collect(now: now)
+        n += check(enabledMissing.sources[.opencode] != nil, "enabled missing OpenCode source retained")
+        n += check(
+            enabledMissing.sources[.opencode]?.health.contains { $0.status == .error } == true,
+            "enabled missing OpenCode source reports health"
+        )
+        print("usage coordinator enablement fixtures ok")
+        return n
+    }
+
+    static func runSingleInstanceTests() -> Int {
+        var n = 0
+        let lockURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("instance.lock")
+        let first = SingleInstanceGuard.acquire(lockURL: lockURL)
+        n += check(first != nil, "first instance acquires lock")
+        let second = SingleInstanceGuard.acquire(lockURL: lockURL)
+        n += check(second == nil, "second instance is rejected")
+        print("single instance fixtures ok")
+        return n
+    }
+
+    static func runSQLite(databaseURL: URL, sql: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = [databaseURL.path]
+        let stdin = Pipe()
+        process.standardInput = stdin
+        try process.run()
+        stdin.fileHandleForWriting.write(Data(sql.utf8))
+        try stdin.fileHandleForWriting.close()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw NSError(
+                domain: "CodexIslandSmoke.SQLite",
+                code: Int(process.terminationStatus)
+            )
+        }
     }
 
     static func runTokenIndexTests() -> Int {

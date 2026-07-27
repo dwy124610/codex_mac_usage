@@ -65,14 +65,8 @@ public final class OpenCodeCollector: @unchecked Sendable {
         reopenIfNeeded(now: now)
         incrementalCollect(now: now)
 
-        // Always rebuild v1 data when schema is v1 (message table has real data)
-        if schema.level >= .v1 {
-            rebuildFromMessagesV1(now: now)
-        }
-
-        // Use session table cumulative data when per-message data unavailable
-        if events.isEmpty && schema.level >= .summaryOnly {
-            rebuildFromSessions(now: now)
+        if events.isEmpty {
+            rebuildFull24h(now: now)
         }
 
         pruneEvents(now: now)
@@ -106,30 +100,68 @@ public final class OpenCodeCollector: @unchecked Sendable {
 
     public func rebuildFull24h(now: Date) {
         let cutoff = Int64((now.timeIntervalSince1970 - maxEventAge) * 1000)
-        let rows = sqlite.queryRecentAssistantMessages(since: cutoff, limit: 5000)
-        if rows.isEmpty { return }
-        rebuildEvents(from: rows, now: now)
+        let pageSize: Int32 = 2_000
+        var rows: [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String, title: String)] = []
+        var pageTime = cutoff
+        var pageID = ""
+
+        while true {
+            let page: [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String, title: String)]
+            if schema.level >= .v2 {
+                page = sqlite.queryRecentAssistantMessages(
+                    since: pageTime,
+                    afterID: pageID,
+                    limit: pageSize
+                )
+            } else if schema.level >= .v1 {
+                page = sqlite.queryRecentMessagesV1(
+                    since: pageTime,
+                    afterID: pageID,
+                    limit: pageSize
+                )
+            } else {
+                page = []
+            }
+            guard !page.isEmpty else { break }
+            rows.append(contentsOf: page)
+            guard let last = page.last else { break }
+            pageTime = last.timeCreated
+            pageID = last.id
+            if page.count < Int(pageSize) { break }
+        }
+
+        if rows.isEmpty {
+            if schema.level >= .summaryOnly {
+                rebuildFromSessions(now: now)
+            }
+        } else {
+            rebuildEvents(from: rows, now: now)
+        }
     }
 
     public func incrementalCollect(now: Date) {
-        let schemaLevel = schema.level
-        guard schemaLevel >= .v2 else { return }
-        let rows = sqlite.queryIncrementalMessages(
-            since: cursor.lastTimeCreatedMS,
-            afterID: cursor.lastMessageID,
-            limit: 2000
-        )
-        guard !rows.isEmpty else { return }
-        appendEvents(from: rows, now: now)
-    }
-
-    // MARK: - v1: message table fallback
-
-    private func rebuildFromMessagesV1(now: Date) {
-        let cutoff = Int64((now.timeIntervalSince1970 - maxEventAge) * 1000)
-        let rows = sqlite.queryRecentMessagesV1(since: cutoff, limit: 5000)
-        if rows.isEmpty { return }
-        rebuildEvents(from: rows, now: now)
+        let pageSize: Int32 = 2_000
+        while true {
+            let rows: [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String)]
+            if schema.level >= .v2 {
+                rows = sqlite.queryIncrementalMessages(
+                    since: cursor.lastTimeCreatedMS,
+                    afterID: cursor.lastMessageID,
+                    limit: pageSize
+                )
+            } else if schema.level >= .v1 {
+                rows = sqlite.queryIncrementalMessagesV1(
+                    since: cursor.lastTimeCreatedMS,
+                    afterID: cursor.lastMessageID,
+                    limit: pageSize
+                )
+            } else {
+                return
+            }
+            guard !rows.isEmpty else { return }
+            appendEvents(from: rows, now: now)
+            if rows.count < Int(pageSize) { return }
+        }
     }
 
     // MARK: - Summary-only: session table
@@ -204,7 +236,9 @@ public final class OpenCodeCollector: @unchecked Sendable {
     }
 
     private func appendEvents(from rows: [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String)], now: Date) {
+        var knownIDs = Set(events.map(\.id))
         for row in rows {
+            guard knownIDs.insert(row.id).inserted else { continue }
             guard let decoded = OpenCodeMessageDecoder.decode(
                 id: row.id,
                 sessionID: row.sessionID,

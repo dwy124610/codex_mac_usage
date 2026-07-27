@@ -76,6 +76,14 @@ public struct SourceSnapshot: Equatable, Sendable {
     }
 }
 
+public struct UsageChartSeries: Equatable, Identifiable, Sendable {
+    public var source: UsageSource
+    public var points: [MinuteUsagePoint]
+    public var summary: HourUsageSummary
+
+    public var id: UsageSource { source }
+}
+
 public struct UnifiedSnapshot: Equatable, Sendable {
     public var observedAt: Date
     public var sources: [UsageSource: SourceSnapshot]
@@ -98,6 +106,56 @@ public struct UnifiedSnapshot: Equatable, Sendable {
     }
 
     public var runningCount: Int { allTasks.count }
+
+    public var combinedHourSummary: HourUsageSummary {
+        HourUsageSummary(
+            totalTokens: sources.values.reduce(0) { $0 + $1.hourSummary.totalTokens },
+            estimatedUSD: sources.values.reduce(0) { $0 + $1.hourSummary.estimatedUSD },
+            costPartial: sources.values.contains { $0.hourSummary.costPartial },
+            modelShares: []
+        )
+    }
+
+    public var chartSeries: [UsageChartSeries] {
+        UsageSource.allCases.compactMap { source in
+            guard let snapshot = sources[source] else { return nil }
+            return UsageChartSeries(
+                source: source,
+                points: snapshot.minuteUsage,
+                summary: snapshot.hourSummary
+            )
+        }
+    }
+
+    public func visibleTasks(limit: Int) -> [IslandTask] {
+        guard limit > 0 else { return [] }
+        let sorted = allTasks.sorted {
+            if $0.lastActivityAt != $1.lastActivityAt {
+                return $0.lastActivityAt > $1.lastActivityAt
+            }
+            return $0.id < $1.id
+        }
+
+        let activeSources = UsageSource.allCases.filter { source in
+            sorted.contains { $0.source == source }
+        }
+        guard activeSources.count > 1, limit >= activeSources.count else {
+            return Array(sorted.prefix(limit))
+        }
+
+        var selected: [IslandTask] = activeSources.compactMap { source in
+            sorted.first { $0.source == source }
+        }
+        let selectedIDs = Set(selected.map(\.id))
+        selected.append(contentsOf: sorted.filter { !selectedIDs.contains($0.id) }.prefix(limit - selected.count))
+        selected.sort {
+            if $0.lastActivityAt != $1.lastActivityAt {
+                return $0.lastActivityAt > $1.lastActivityAt
+            }
+            return $0.id < $1.id
+        }
+        return selected
+    }
 
     public func freshness(now: Date = Date()) -> Freshness {
         let age = now.timeIntervalSince(observedAt)
@@ -133,7 +191,7 @@ public struct UnifiedSnapshot: Equatable, Sendable {
         }
 
         allTasks.sort {
-            if $0.startedAt != $1.startedAt { return $0.startedAt < $1.startedAt }
+            if $0.lastActivityAt != $1.lastActivityAt { return $0.lastActivityAt > $1.lastActivityAt }
             return $0.id < $1.id
         }
 

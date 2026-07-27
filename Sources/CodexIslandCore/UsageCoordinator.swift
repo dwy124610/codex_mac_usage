@@ -3,26 +3,39 @@ import Foundation
 public actor UsageCoordinator {
     public let codexEngine: TelemetryEngine
     public let openCodeCollector: OpenCodeCollector
+    public let openCodeQuotaCollector: OpenCodeQuotaCollector
+    public var openCodeEnabled: Bool
     public var openCodeDBPath: String?
 
     public init(
         paths: AppPaths = .defaults(),
         tokens: TokensCollector = TokensCollector(),
-        openCodeCollector: OpenCodeCollector = OpenCodeCollector()
+        openCodeCollector: OpenCodeCollector = OpenCodeCollector(),
+        openCodeQuotaCollector: OpenCodeQuotaCollector? = nil,
+        openCodeEnabled: Bool = true
     ) {
         self.codexEngine = TelemetryEngine(paths: paths, tokens: tokens)
         self.openCodeCollector = openCodeCollector
+        self.openCodeQuotaCollector = openCodeQuotaCollector
+            ?? OpenCodeQuotaCollector(cliURL: paths.codexBarCLI)
+        self.openCodeEnabled = openCodeEnabled
     }
 
     public func collect(now: Date) async -> UnifiedSnapshot {
         async let codexSnap = codexEngine.pollSource(now: now)
 
         let openCodeSnap: SourceSnapshot?
-        if openCodeCollector.enabled || openCodeDBPath != nil {
+        if openCodeEnabled {
+            async let quotaResult = openCodeQuotaCollector.collect(now: now)
             if openCodeCollector.dbPath == nil {
                 _ = openCodeCollector.openDatabase(userDefinedPath: openCodeDBPath)
             }
-            openCodeSnap = openCodeCollector.snapshot(now: now)
+            var snapshot = openCodeCollector.snapshot(now: now)
+            let (quota, quotaHealth) = await quotaResult
+            snapshot.quota = quota
+            snapshot.health.removeAll { $0.collector == .quota }
+            snapshot.health.append(quotaHealth)
+            openCodeSnap = snapshot
         } else {
             openCodeSnap = nil
         }
@@ -39,5 +52,18 @@ public actor UsageCoordinator {
         if let path, !path.isEmpty {
             _ = openCodeCollector.openDatabase(userDefinedPath: path)
         }
+    }
+
+    public func setOpenCodeEnabled(_ enabled: Bool, databasePath: String?) {
+        openCodeEnabled = enabled
+        openCodeDBPath = databasePath
+        guard enabled else { return }
+        _ = openCodeCollector.openDatabase(
+            userDefinedPath: databasePath.flatMap { $0.isEmpty ? nil : $0 }
+        )
+    }
+
+    public func setCLIPath(_ path: String) async {
+        await openCodeQuotaCollector.setCLIURL(URL(fileURLWithPath: path))
     }
 }

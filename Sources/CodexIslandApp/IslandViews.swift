@@ -16,15 +16,13 @@ struct CompactIslandView: View {
         let snap = store.snapshot
         let codex = snap.sources[.codex]
         let opencode = snap.sources[.opencode]
-        let weekly = codex?.quota?.window(for: .weekly)
-        let resets = weekly?.resetsAt
         let pet = PetResolver.resolve(running: snap.runningCount)
 
         HStack(spacing: 0) {
-            codexSection(weekly: weekly, resets: resets)
-            if let oc = opencode, oc.hourSummary.totalTokens > 0 || oc.rollingUsage.totalTokens > 0 {
+            compactSourceSection(source: .codex, snapshot: codex)
+            if store.openCodeEnabled {
                 separator(IslandTheme.openCode)
-                openCodeSection(oc: oc)
+                compactSourceSection(source: .opencode, snapshot: opencode)
             }
             separator(IslandTheme.gold)
             PetView(state: pet)
@@ -35,79 +33,70 @@ struct CompactIslandView: View {
         .padding(.vertical, 4)
     }
 
-    private func codexSection(weekly: QuotaWindow?, resets: Date?) -> some View {
-        HStack(spacing: 4) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 3) {
-                    SourceBadge(source: .codex)
-                    Text("限额")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(IslandTheme.goldSoft)
+    private func compactSourceSection(source: UsageSource, snapshot: SourceSnapshot?) -> some View {
+        let color = sourceColor(source)
+        let tokenHealth = snapshot?.health.first { $0.collector == .tokens }
+        let quotaHealth = snapshot?.health.first { $0.collector == .quota }
+        let hasUsageData = snapshot != nil && tokenHealth?.status != .error
+        let hasQuotaData = quotaHealth?.status == .ok
+        let summary = hasUsageData ? snapshot?.hourSummary : nil
+        let weekly = hasQuotaData ? snapshot?.quota?.window(for: .weekly) : nil
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 3) {
+                        SourceBadge(source: source)
+                        Text("近1h")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(color.opacity(0.8))
+                    }
+                    Text(summary.map { ResetFormatting.tokens($0.totalTokens) } ?? "—")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(color)
+                        .monospacedDigit()
+                        .islandReadable()
                 }
-                Text(weekly.map { String(format: "%.1f%%", $0.usedPercent) } ?? "—")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(IslandTheme.goldBright)
-                    .monospacedDigit()
-                    .islandReadable()
-            }
-            .padding(.trailing, 4)
+                .padding(.trailing, 2)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(resets.map { ResetFormatting.verboseShort($0, now: store.now) } ?? "—")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(IslandTheme.goldBright)
-                    .lineLimit(1)
-                    .islandReadable()
-                Text(
-                    store.isCalibrating
-                        ? "校准中"
-                        : (resets.map { "重置 \(ResetFormatting.resetDateLabel($0))" } ?? "—")
-                )
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(IslandTheme.goldSoft)
-                    .lineLimit(1)
-                    .islandReadable()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(summary.map { ResetFormatting.usd($0.estimatedUSD, partial: $0.costPartial) } ?? "—")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(color)
+                        .lineLimit(1)
+                        .islandReadable()
+                    Text(hasUsageData ? "\(snapshot?.tasks.count ?? 0) 进行中" : "— 进行中")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(color.opacity(0.7))
+                        .lineLimit(1)
+                        .islandReadable()
+                }
             }
+
+            HStack(spacing: 4) {
+                Text(weekly.map { String(format: "周 %.1f%%", $0.usedPercent) } ?? "周 —")
+                Text("·")
+                    .foregroundStyle(color.opacity(0.4))
+                Text(weekly?.resetsAt.map(ResetFormatting.resetDateLabel) ?? "重置 —")
+            }
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(color.opacity(0.82))
+            .monospacedDigit()
+            .lineLimit(1)
+            .islandReadable()
         }
     }
 
-    // Mirror codexSection layout: badge+label+bigNumber | secondaryInfo
-    private func openCodeSection(oc: SourceSnapshot) -> some View {
-        HStack(spacing: 4) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 3) {
-                    SourceBadge(source: .opencode)
-                    Text("用量")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(IslandTheme.openCode.opacity(0.8))
-                }
-                Text(ResetFormatting.tokens(oc.hourSummary.totalTokens))
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(IslandTheme.openCode)
-                    .monospacedDigit()
-                    .islandReadable()
-            }
-            .padding(.trailing, 2)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ResetFormatting.usd(oc.hourSummary.estimatedUSD, partial: oc.hourSummary.costPartial))
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(IslandTheme.openCode)
-                    .lineLimit(1)
-                    .islandReadable()
-                Text("\(oc.tasks.count) 运行中")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(IslandTheme.openCode.opacity(0.7))
-                    .lineLimit(1)
-                    .islandReadable()
-            }
+    private func sourceColor(_ source: UsageSource) -> Color {
+        switch source {
+        case .codex: IslandTheme.goldBright
+        case .opencode: IslandTheme.openCode
         }
     }
 
     private func separator(_ color: Color) -> some View {
         Rectangle()
             .fill(color.opacity(0.35))
-            .frame(width: 1, height: 32)
+            .frame(width: 1, height: 48)
             .padding(.horizontal, 3)
     }
 }
@@ -139,13 +128,11 @@ struct ExpandedIslandView: View {
             metricsRow(sourceCount: sourceCount, allHealthy: allHealthy, snap: snap)
 
             UsageChartView(
-                points: snap.combinedMinuteUsage,
-                summary: codex?.hourSummary ?? .empty,
-                codexPoints: codex?.minuteUsage,
-                opencodePoints: opencode?.minuteUsage,
-                opencodeSummary: opencode?.hourSummary
+                series: snap.chartSeries,
+                combinedSummary: snap.combinedHourSummary
             )
-            .frame(height: 76)
+            .frame(height: 110)
+            .clipped()
 
             tasksSection(snap: snap)
         }
@@ -232,21 +219,27 @@ struct ExpandedIslandView: View {
     }
 
     private func metricsRow(sourceCount: Int, allHealthy: Bool, snap: UnifiedSnapshot) -> some View {
-        HStack(spacing: 3) {
+        let codex = snap.sources[.codex]
+        let opencode = snap.sources[.opencode]
+        return HStack(spacing: 3) {
             UnifiedMetricCard(
                 title: "进行中",
                 value: "\(snap.runningCount)",
-                subtitle: sourceCount > 1 ? snap.sources.map { "\($0.key.shortLabel) \($0.value.tasks.count)" }.joined(separator: " · ") : nil
+                subtitle: "C \(codex?.tasks.count ?? 0) · O \(opencode?.tasks.count ?? 0)"
             )
             UnifiedMetricCard(
-                title: "Token 24h",
+                title: "近24h Token",
                 value: ResetFormatting.tokens(snap.combinedUsage.totalTokens),
-                subtitle: sourceCount > 1 ? snap.sources.map { "\($0.key.shortLabel) \(ResetFormatting.tokens($0.value.rollingUsage.totalTokens))" }.joined(separator: " · ") : nil
+                subtitle: sourceCount > 1
+                    ? "C \(ResetFormatting.tokens(codex?.rollingUsage.totalTokens ?? 0)) · O \(ResetFormatting.tokens(opencode?.rollingUsage.totalTokens ?? 0))"
+                    : nil
             )
             UnifiedMetricCard(
-                title: "费用 24h",
+                title: "近24h 费用",
                 value: ResetFormatting.usd(snap.combinedUsage.estimatedUSD, partial: snap.combinedUsage.costPartial),
-                subtitle: sourceCount > 1 ? snap.sources.map { "\($0.key.shortLabel) \(ResetFormatting.usd($0.value.rollingUsage.estimatedUSD, partial: $0.value.rollingUsage.costPartial))" }.joined(separator: " · ") : nil
+                subtitle: sourceCount > 1
+                    ? "C \(ResetFormatting.usd(codex?.rollingUsage.estimatedUSD ?? 0, partial: codex?.rollingUsage.costPartial ?? false)) · O \(ResetFormatting.usd(opencode?.rollingUsage.estimatedUSD ?? 0, partial: opencode?.rollingUsage.costPartial ?? false))"
+                    : nil
             )
             UnifiedMetricCard(
                 title: "数据源",
@@ -282,7 +275,7 @@ struct ExpandedIslandView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 4)
             } else {
-                ForEach(snap.allTasks.prefix(3)) { task in
+                ForEach(snap.visibleTasks(limit: 4)) { task in
                     taskRow(task)
                 }
             }

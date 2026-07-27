@@ -71,20 +71,26 @@ public final class OpenCodeSQLite: @unchecked Sendable {
 
     // MARK: - v2: session_message (newer schema)
 
-    public func queryRecentAssistantMessages(since timeCreatedMS: Int64, limit: Int32 = 5000) -> [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String, title: String)] {
+    public func queryRecentAssistantMessages(
+        since timeCreatedMS: Int64,
+        afterID id: String = "",
+        limit: Int32 = 2_000
+    ) -> [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String, title: String)] {
         guard schema.level >= .v2 else { return [] }
         let sql = """
         SELECT sm.id, sm.session_id, sm.time_created, sm.data, COALESCE(s.title, '')
         FROM session_message sm
         JOIN session s ON s.id = sm.session_id
         WHERE sm.type = 'assistant'
-          AND sm.time_created >= ?
+          AND (sm.time_created > ? OR (sm.time_created = ? AND sm.id > ?))
         ORDER BY sm.time_created ASC, sm.id ASC
         LIMIT ?
         """
         return queryRows(sql, bind: { stmt in
             sqlite3_bind_int64(stmt, 1, timeCreatedMS)
-            sqlite3_bind_int(stmt, 2, limit)
+            sqlite3_bind_int64(stmt, 2, timeCreatedMS)
+            sqlite3_bind_text(stmt, 3, (id as NSString).utf8String, -1, nil)
+            sqlite3_bind_int(stmt, 4, limit)
         }, extract: { stmt, _ in
             let id = cstr(at: stmt, idx: 0)
             let sid = cstr(at: stmt, idx: 1)
@@ -121,20 +127,26 @@ public final class OpenCodeSQLite: @unchecked Sendable {
 
     // MARK: - v1: message table
 
-    public func queryRecentMessagesV1(since timeCreatedMS: Int64, limit: Int32 = 5000) -> [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String, title: String)] {
+    public func queryRecentMessagesV1(
+        since timeCreatedMS: Int64,
+        afterID id: String = "",
+        limit: Int32 = 2_000
+    ) -> [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String, title: String)] {
         guard schema.level >= .v1 else { return [] }
         let sql = """
         SELECT m.id, m.session_id, m.time_created, m.data, COALESCE(s.title, '')
         FROM message m
         JOIN session s ON s.id = m.session_id
         WHERE json_extract(m.data, '$.role') = 'assistant'
-          AND m.time_created >= ?
+          AND (m.time_created > ? OR (m.time_created = ? AND m.id > ?))
         ORDER BY m.time_created ASC, m.id ASC
         LIMIT ?
         """
         return queryRows(sql, bind: { stmt in
             sqlite3_bind_int64(stmt, 1, timeCreatedMS)
-            sqlite3_bind_int(stmt, 2, limit)
+            sqlite3_bind_int64(stmt, 2, timeCreatedMS)
+            sqlite3_bind_text(stmt, 3, (id as NSString).utf8String, -1, nil)
+            sqlite3_bind_int(stmt, 4, limit)
         }, extract: { stmt, _ in
             let id = cstr(at: stmt, idx: 0)
             let sid = cstr(at: stmt, idx: 1)

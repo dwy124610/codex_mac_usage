@@ -5,11 +5,22 @@ import CodexIslandCore
 @main
 struct CodexIslandMain {
     static func main() {
+        guard let instanceLock = SingleInstanceGuard.acquire() else {
+            if let bundleID = Bundle.main.bundleIdentifier {
+                NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                    .first?
+                    .activate(options: [])
+            }
+            return
+        }
+
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
-        app.run()
+        withExtendedLifetime(instanceLock) {
+            app.run()
+        }
     }
 }
 

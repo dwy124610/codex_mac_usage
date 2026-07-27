@@ -39,7 +39,9 @@ final class IslandStore: ObservableObject {
         pollIntervalSeconds = defaults.object(forKey: "pollInterval") as? Double ?? 10
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
 
-        let ocEnabled = defaults.bool(forKey: "openCodeEnabled")
+        let ocEnabled = OpenCodeDefaults.isEnabled(
+            storedValue: defaults.object(forKey: "openCodeEnabled") as? Bool
+        )
         let ocPath = defaults.string(forKey: "openCodeDBPath") ?? ""
         openCodeEnabled = ocEnabled
         openCodeDBPath = ocPath
@@ -53,7 +55,12 @@ final class IslandStore: ObservableObject {
         if ocEnabled {
             _ = ocCollector.openDatabase(userDefinedPath: ocPath.isEmpty ? nil : ocPath)
         }
-        coordinator = UsageCoordinator(paths: paths, tokens: tokens, openCodeCollector: ocCollector)
+        coordinator = UsageCoordinator(
+            paths: paths,
+            tokens: tokens,
+            openCodeCollector: ocCollector,
+            openCodeEnabled: ocEnabled
+        )
         snapshot = .placeholder()
     }
 
@@ -76,7 +83,8 @@ final class IslandStore: ObservableObject {
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
         Task {
             let path = openCodeEnabled ? (openCodeDBPath.isEmpty ? nil : openCodeDBPath) : nil
-            await coordinator.setOpenCodeDBPath(path)
+            await coordinator.setCLIPath(cliPath)
+            await coordinator.setOpenCodeEnabled(openCodeEnabled, databasePath: path)
         }
         restartPollTimer()
         refreshNow()
