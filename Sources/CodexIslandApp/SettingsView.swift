@@ -1,9 +1,41 @@
 import SwiftUI
 
+enum SettingsTab: String, CaseIterable {
+    case general = "常规"
+    case opencode = "OpenCode"
+    case display = "显示"
+
+    var label: String { rawValue }
+}
+
 struct SettingsView: View {
     @ObservedObject var store: IslandStore
+    @State private var selectedTab: SettingsTab = .general
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $selectedTab) {
+                ForEach(SettingsTab.allCases, id: \.self) { tab in
+                    Text(tab.label).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+
+            switch selectedTab {
+            case .general:
+                generalSettings
+            case .opencode:
+                OpenCodeSettingsView(store: store)
+            case .display:
+                displaySettings
+            }
+        }
+        .frame(width: 480, height: 340)
+    }
+
+    private var generalSettings: some View {
         Form {
             Toggle("开机自启动", isOn: $store.launchAtLoginEnabled)
             Text("全局快捷键：⌥D 显示 / 隐藏灵动岛")
@@ -25,6 +57,16 @@ struct SettingsView: View {
             .keyboardShortcut(.defaultAction)
         }
         .padding(20)
-        .frame(width: 480)
+    }
+
+    private var displaySettings: some View {
+        Form {
+            Text("显示设置")
+                .font(.headline)
+            Text("更多显示选项将在后续版本添加。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
     }
 }

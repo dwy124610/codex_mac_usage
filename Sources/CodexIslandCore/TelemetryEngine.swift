@@ -23,4 +23,19 @@ public struct TelemetryEngine: Sendable {
             health: [quotaHealth, tokensHealth, tasksHealth]
         )
     }
+
+    public func pollSource(now: Date = Date()) -> SourceSnapshot {
+        let (quota, quotaHealth) = QuotaCollector.read(fileURL: paths.codexBarHistory, now: now)
+        let (usage, minuteUsage, hourSummary, tokensHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
+        let (tasks, tasksHealth) = TasksCollector.collect(cliURL: paths.codexBarCLI, now: now)
+        return SourceSnapshot(
+            source: .codex,
+            quota: quota,
+            rollingUsage: usage,
+            minuteUsage: minuteUsage,
+            hourSummary: hourSummary,
+            tasks: tasks,
+            health: [quotaHealth, tokensHealth, tasksHealth]
+        )
+    }
 }

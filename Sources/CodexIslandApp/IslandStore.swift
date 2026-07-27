@@ -4,8 +4,9 @@ import CodexIslandCore
 
 @MainActor
 final class IslandStore: ObservableObject {
-    @Published private(set) var snapshot: IslandSnapshot
+    @Published private(set) var snapshot: UnifiedSnapshot
     @Published private(set) var now: Date = Date()
+    @Published private(set) var isCalibrating: Bool
     @Published var isExpanded: Bool = false
     @Published var isIslandVisible: Bool = true
     @Published var pollIntervalSeconds: Double
@@ -13,20 +14,46 @@ final class IslandStore: ObservableObject {
     @Published var codexHomePath: String
     @Published var cliPath: String
     @Published var launchAtLoginEnabled: Bool
+    @Published var openCodeEnabled: Bool
+    @Published var openCodeDBPath: String
 
-    private let tokensCollector = TokensCollector()
+    private let tokensCollector: TokensCollector
+    private let coordinator: UsageCoordinator
     private let pollQueue = DispatchQueue(label: "codex.island.poll", qos: .utility)
     private var pollTimer: Timer?
     private var clockTimer: Timer?
     private let defaults = UserDefaults.standard
 
     init() {
+        let tokens = TokensCollector(indexURL: TokensCollector.defaultIndexURL())
+        tokensCollector = tokens
+        isCalibrating = !tokens.loadedPersistentIndex
+
         let defaultsPaths = AppPaths.defaults()
-        historyPath = defaults.string(forKey: "historyPath") ?? defaultsPaths.codexBarHistory.path
-        codexHomePath = defaults.string(forKey: "codexHomePath") ?? defaultsPaths.codexHome.path
-        cliPath = defaults.string(forKey: "cliPath") ?? defaultsPaths.codexBarCLI.path
+        let hPath = defaults.string(forKey: "historyPath") ?? defaultsPaths.codexBarHistory.path
+        let cPath = defaults.string(forKey: "codexHomePath") ?? defaultsPaths.codexHome.path
+        let clPath = defaults.string(forKey: "cliPath") ?? defaultsPaths.codexBarCLI.path
+        historyPath = hPath
+        codexHomePath = cPath
+        cliPath = clPath
         pollIntervalSeconds = defaults.object(forKey: "pollInterval") as? Double ?? 10
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
+
+        let ocEnabled = defaults.bool(forKey: "openCodeEnabled")
+        let ocPath = defaults.string(forKey: "openCodeDBPath") ?? ""
+        openCodeEnabled = ocEnabled
+        openCodeDBPath = ocPath
+
+        let paths = AppPaths(
+            codexBarHistory: URL(fileURLWithPath: hPath),
+            codexHome: URL(fileURLWithPath: cPath),
+            codexBarCLI: URL(fileURLWithPath: clPath)
+        )
+        let ocCollector = OpenCodeCollector()
+        if ocEnabled {
+            _ = ocCollector.openDatabase(userDefinedPath: ocPath.isEmpty ? nil : ocPath)
+        }
+        coordinator = UsageCoordinator(paths: paths, tokens: tokens, openCodeCollector: ocCollector)
         snapshot = .placeholder()
     }
 
@@ -43,25 +70,43 @@ final class IslandStore: ObservableObject {
         defaults.set(codexHomePath, forKey: "codexHomePath")
         defaults.set(cliPath, forKey: "cliPath")
         defaults.set(pollIntervalSeconds, forKey: "pollInterval")
+        defaults.set(openCodeEnabled, forKey: "openCodeEnabled")
+        defaults.set(openCodeDBPath, forKey: "openCodeDBPath")
         _ = LaunchAtLogin.setEnabled(launchAtLoginEnabled)
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
+        Task {
+            let path = openCodeEnabled ? (openCodeDBPath.isEmpty ? nil : openCodeDBPath) : nil
+            await coordinator.setOpenCodeDBPath(path)
+        }
         restartPollTimer()
         refreshNow()
     }
 
     func refreshNow() {
-        let paths = AppPaths(
-            codexBarHistory: URL(fileURLWithPath: historyPath),
-            codexHome: URL(fileURLWithPath: codexHomePath),
-            codexBarCLI: URL(fileURLWithPath: cliPath)
-        )
-        let tokens = tokensCollector
-        pollQueue.async {
-            let engine = TelemetryEngine(paths: paths, tokens: tokens)
-            let snap = engine.poll()
-            DispatchQueue.main.async {
-                self.snapshot = snap
-                self.now = Date()
+        let calibrating = isCalibrating
+        if calibrating {
+            NSLog("codex_island_token_index_rebuild_started")
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            let startedAt = Date()
+            let snap = await self.coordinator.collect(now: startedAt)
+            self.snapshot = snap
+            self.now = Date()
+            self.isCalibrating = false
+            if calibrating {
+                let elapsed = Date().timeIntervalSince(startedAt)
+                let codexSnap = snap.sources[.codex]
+                let tokenHealth = codexSnap?.health.first { $0.collector == .tokens }
+                if tokenHealth?.status == .error {
+                    NSLog(
+                        "codex_island_token_index_rebuild_failed error=%@ elapsed=%.3f",
+                        tokenHealth?.errorCode?.rawValue ?? "unknown",
+                        elapsed
+                    )
+                } else {
+                    NSLog("codex_island_token_index_rebuild_finished elapsed=%.3f", elapsed)
+                }
             }
         }
     }

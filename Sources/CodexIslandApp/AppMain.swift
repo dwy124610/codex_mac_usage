@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let window = NSWindow(contentViewController: hosting)
             window.title = "Codex Island Settings"
             window.styleMask = [.titled, .closable]
-            window.setContentSize(NSSize(width: 480, height: 300))
+            window.setContentSize(NSSize(width: 480, height: 340))
             window.center()
             settingsWindow = window
         }

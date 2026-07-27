@@ -1,0 +1,6 @@
+{"timestamp":"2026-07-27T09:20:00.101Z","type":"session_meta","payload":{"id":"child","forked_from_id":"parent","source":{"subagent":{"thread_spawn":{"parent_thread_id":"parent"}}}}}
+{"timestamp":"2026-07-27T09:20:00.102Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"total_tokens":110},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"total_tokens":110}}}}
+{"timestamp":"2026-07-27T09:20:00.102Z","type":"event_msg","payload":{"type":"thread_settings_applied"}}
+{"timestamp":"2026-07-27T09:20:00.103Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":200,"cached_input_tokens":40,"output_tokens":20,"total_tokens":220},"total_token_usage":{"input_tokens":300,"cached_input_tokens":60,"output_tokens":30,"total_tokens":330}}}}
+{"timestamp":"2026-07-27T09:20:00.218Z","type":"event_msg","payload":{"type":"thread_settings_applied"}}
+{"timestamp":"2026-07-27T09:20:12Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":50,"cached_input_tokens":10,"output_tokens":5,"total_tokens":55},"total_token_usage":{"input_tokens":350,"cached_input_tokens":70,"output_tokens":35,"total_tokens":385}}}}

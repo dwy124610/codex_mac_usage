@@ -159,12 +159,16 @@ public struct IslandTask: Equatable, Identifiable, Sendable {
     public var title: String
     public var startedAt: Date
     public var lastActivityAt: Date
+    public var source: UsageSource
+    public var confidence: TaskConfidence
 
-    public init(id: String, title: String, startedAt: Date, lastActivityAt: Date) {
+    public init(id: String, title: String, startedAt: Date, lastActivityAt: Date, source: UsageSource = .codex, confidence: TaskConfidence = .exact) {
         self.id = id
         self.title = title
         self.startedAt = startedAt
         self.lastActivityAt = lastActivityAt
+        self.source = source
+        self.confidence = confidence
     }
 }
 
@@ -183,6 +187,13 @@ public enum CollectorErrorCode: String, Sendable {
     case sourceUnavailable = "source_unavailable"
     case invalidData = "invalid_data"
     case permissionDenied = "permission_denied"
+    case executableMissing = "executable_missing"
+    case databaseMissing = "database_missing"
+    case databaseBusy = "database_busy"
+    case schemaUnsupported = "schema_unsupported"
+    case apiUnauthorized = "api_unauthorized"
+    case apiUnreachable = "api_unreachable"
+    case sseDisconnected = "sse_disconnected"
 }
 
 public struct CollectorHealth: Equatable, Sendable {

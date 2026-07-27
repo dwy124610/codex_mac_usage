@@ -2,42 +2,97 @@ import Charts
 import SwiftUI
 import CodexIslandCore
 
+enum ChartFilter: String, CaseIterable {
+    case all
+    case codex
+    case opencode
+
+    var label: String {
+        switch self {
+        case .all: "全部"
+        case .codex: "Codex"
+        case .opencode: "OpenCode"
+        }
+    }
+}
+
 struct UsageChartView: View {
     let points: [MinuteUsagePoint]
     let summary: HourUsageSummary
+    var sourceFilter: ChartFilter = .all
+    var codexPoints: [MinuteUsagePoint]?
+    var opencodePoints: [MinuteUsagePoint]?
+
+    private var activePoints: [MinuteUsagePoint] {
+        switch sourceFilter {
+        case .all: points
+        case .codex: codexPoints ?? points
+        case .opencode: opencodePoints ?? []
+        }
+    }
+
+    private var lineColor: Color {
+        switch sourceFilter {
+        case .all, .codex: IslandTheme.goldBright
+        case .opencode: IslandTheme.openCode
+        }
+    }
+
+    private var areaColor: Color {
+        switch sourceFilter {
+        case .all, .codex: IslandTheme.gold
+        case .opencode: IslandTheme.openCode
+        }
+    }
 
     private var labels: [ChartLabel] {
-        Self.pickLabels(in: points)
+        Self.pickLabels(in: activePoints)
     }
 
     private var yMax: Double {
-        let peak = points.map(\.totalTokens).max() ?? 0
+        let peak = activePoints.map(\.totalTokens).max() ?? 0
         return max(1, Double(peak) * 1.5)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(summary.caption)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(IslandTheme.goldBright)
-                .lineLimit(2)
-                .minimumScaleFactor(0.78)
-                .fixedSize(horizontal: false, vertical: true)
-                .shadow(color: .black.opacity(0.7), radius: 1.2, y: 0.5)
+            HStack(spacing: 6) {
+                Text(summary.caption)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(lineColor)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: .black.opacity(0.7), radius: 1.2, y: 0.5)
+                Spacer(minLength: 0)
+                if codexPoints != nil || opencodePoints != nil {
+                    Picker("来源", selection: Binding(
+                        get: { sourceFilter },
+                        set: { _ in }
+                    )) {
+                        ForEach(ChartFilter.allCases, id: \.self) { f in
+                            Text(f.label).tag(f)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 200)
+                    .scaleEffect(0.7)
+                }
+            }
 
-            if points.allSatisfy({ $0.totalTokens == 0 }) {
+            if activePoints.allSatisfy({ $0.totalTokens == 0 }) {
                 Text("暂无分钟级曲线")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(IslandTheme.goldSoft)
+                    .foregroundStyle(lineColor.opacity(0.7))
                     .frame(maxWidth: .infinity, minHeight: 64, alignment: .center)
             } else {
                 Chart {
-                    ForEach(points) { point in
+                    ForEach(activePoints) { point in
                         LineMark(
                             x: .value("分钟", point.minuteStart),
                             y: .value("Token", point.totalTokens)
                         )
-                        .foregroundStyle(IslandTheme.goldBright)
+                        .foregroundStyle(lineColor)
                         .interpolationMethod(.catmullRom)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
 
@@ -47,7 +102,7 @@ struct UsageChartView: View {
                         )
                         .foregroundStyle(
                             LinearGradient(
-                                colors: [IslandTheme.gold.opacity(0.22), .clear],
+                                colors: [areaColor.opacity(0.22), .clear],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -61,7 +116,7 @@ struct UsageChartView: View {
                             y: .value("Token", item.point.totalTokens)
                         )
                         .symbolSize(20)
-                        .foregroundStyle(IslandTheme.goldBright)
+                        .foregroundStyle(lineColor)
                         .annotation(position: item.position, spacing: 3) {
                             VStack(spacing: 0) {
                                 Text(ResetFormatting.tokens(item.point.totalTokens))
@@ -70,7 +125,7 @@ struct UsageChartView: View {
                                 if item.point.estimatedUSD > 0 {
                                     Text(ResetFormatting.usd(item.point.estimatedUSD, partial: item.point.costPartial))
                                         .font(.system(size: 7, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(IslandTheme.goldSoft)
+                                        .foregroundStyle(lineColor.opacity(0.8))
                                 }
                             }
                             .padding(.horizontal, 4)
@@ -81,7 +136,7 @@ struct UsageChartView: View {
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .stroke(IslandTheme.gold.opacity(0.3), lineWidth: 0.5)
+                                    .stroke(lineColor.opacity(0.3), lineWidth: 0.5)
                             )
                         }
                     }
@@ -90,7 +145,7 @@ struct UsageChartView: View {
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: 3)) { value in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
-                            .foregroundStyle(IslandTheme.gold.opacity(0.12))
+                            .foregroundStyle(lineColor.opacity(0.12))
                         AxisValueLabel(anchor: .top) {
                             if let date = value.as(Date.self) {
                                 Text(Self.timeLabel(date))
@@ -103,7 +158,7 @@ struct UsageChartView: View {
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 2)) { value in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
-                            .foregroundStyle(IslandTheme.gold.opacity(0.10))
+                            .foregroundStyle(lineColor.opacity(0.10))
                         AxisValueLabel {
                             if let n = value.as(Int64.self) {
                                 Text(ResetFormatting.tokens(n))
@@ -126,7 +181,7 @@ struct UsageChartView: View {
         .background(IslandTheme.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(IslandTheme.gold.opacity(0.14), lineWidth: 0.6)
+                .stroke(lineColor.opacity(0.14), lineWidth: 0.6)
         )
         .clipped()
     }
@@ -137,11 +192,9 @@ struct UsageChartView: View {
         var position: AnnotationPosition
     }
 
-    /// At most 3 labels, ≥12 minutes apart; alternate top/bottom. Token and $ stack vertically.
     static func pickLabels(in points: [MinuteUsagePoint]) -> [ChartLabel] {
         let active = points.filter { $0.totalTokens > 0 }
         guard !active.isEmpty else { return [] }
-
         let minGap: TimeInterval = 12 * 60
         let ranked = active.sorted { $0.totalTokens > $1.totalTokens }
         var chosen: [MinuteUsagePoint] = []
@@ -155,12 +208,8 @@ struct UsageChartView: View {
             if chosen.count >= 3 { break }
         }
         chosen.sort { $0.minuteStart < $1.minuteStart }
-
         return chosen.enumerated().map { index, point in
-            ChartLabel(
-                point: point,
-                position: index % 2 == 0 ? .top : .bottom
-            )
+            ChartLabel(point: point, position: index % 2 == 0 ? .top : .bottom)
         }
     }
 

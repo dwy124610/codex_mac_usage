@@ -1,6 +1,6 @@
 import Foundation
 
-public struct TokenEvent: Equatable, Sendable {
+public struct TokenEvent: Codable, Equatable, Sendable {
     public var timestamp: Date
     public var inputTokens: Int64
     public var cachedInputTokens: Int64
@@ -12,7 +12,7 @@ public struct TokenEvent: Equatable, Sendable {
 }
 
 public final class TokensCollector: @unchecked Sendable {
-    private struct Counters: Equatable {
+    private struct Counters: Codable, Equatable {
         var input: Int64 = 0
         var cached: Int64 = 0
         var cacheWrite: Int64 = 0
@@ -20,18 +20,22 @@ public final class TokensCollector: @unchecked Sendable {
         var total: Int64 = 0
     }
 
-    private struct FileState {
+    private struct FileState: Codable {
         var offset: UInt64 = 0
         var previous: Counters?
         var model: String = ""
         var generation: String = ""
+        var bootstrapReplay = false
+        var bootstrapSecond: Int64 = 0
+        var bootstrapBoundary = false
+        var legacyBootstrapDone = false
         /// Same-second `token_count` burst (Codex often backfills thousands of historical
         /// counters with one wall-clock timestamp when a subagent rollout opens).
         var burstSecond: Int64?
         var burstItems: [BurstItem] = []
     }
 
-    private struct BurstItem {
+    private struct BurstItem: Codable {
         var delta: Counters
         var lastUsage: Counters?
         var timestamp: Date
@@ -44,8 +48,51 @@ public final class TokensCollector: @unchecked Sendable {
     private var fileStates: [String: FileState] = [:]
     private var events: [TokenEvent] = []
     private let maxLineBytes = 1_048_576
+    private let indexURL: URL?
+    public private(set) var loadedPersistentIndex = false
 
-    public init() {}
+    private struct PersistedIndex: Codable {
+        var version: Int
+        var fileStates: [String: FileState]
+        var events: [TokenEvent]
+    }
+
+    private static let tokenSemanticsVersion = 2
+
+    public init(indexURL: URL? = nil) {
+        self.indexURL = indexURL
+        guard
+            let indexURL,
+            let data = try? Data(contentsOf: indexURL),
+            let persisted = try? JSONDecoder().decode(PersistedIndex.self, from: data),
+            persisted.version == Self.tokenSemanticsVersion
+        else { return }
+        fileStates = persisted.fileStates
+        events = persisted.events
+        loadedPersistentIndex = true
+    }
+
+    public static func defaultIndexURL(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        home
+            .appendingPathComponent("Library/Application Support/CodexIsland", isDirectory: true)
+            .appendingPathComponent("token-index-v2.json")
+    }
+
+    public func saveIndex() throws {
+        guard let indexURL else { return }
+        let parent = indexURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(
+            PersistedIndex(
+                version: Self.tokenSemanticsVersion,
+                fileStates: fileStates,
+                events: events
+            )
+        )
+        try data.write(to: indexURL, options: .atomic)
+    }
 
     public func collect(codexHome: URL, now: Date = Date()) -> (RollingUsage, [MinuteUsagePoint], HourUsageSummary, CollectorHealth) {
         do {
@@ -53,6 +100,7 @@ public final class TokensCollector: @unchecked Sendable {
             for file in files {
                 try ingest(file: file, now: now)
             }
+            try saveIndex()
             let usage = aggregate(now: now)
             let minutes = minuteSeries(now: now, minutes: 60)
             let summary = hourSummary(now: now, minutes: 60)
@@ -79,7 +127,8 @@ public final class TokensCollector: @unchecked Sendable {
 
     /// Test helper: parse JSONL bytes as a single synthetic file.
     public func ingestJSONL(data: Data, path: String = "fixture.jsonl", now: Date = Date()) throws {
-        var state = fileStates[path] ?? FileState()
+        let identity = "fixture:\(path)"
+        var state = fileStates[identity] ?? FileState()
         let text = String(decoding: data, as: UTF8.self)
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         for line in lines {
@@ -89,7 +138,7 @@ public final class TokensCollector: @unchecked Sendable {
         }
         flushBurst(state: &state, now: now)
         state.offset = UInt64(data.count)
-        fileStates[path] = state
+        fileStates[identity] = state
         pruneEvents(now: now)
     }
 
@@ -167,7 +216,13 @@ public final class TokensCollector: @unchecked Sendable {
     /// Roll up the last `minutes` for chart caption (tokens, USD, model mix).
     public func hourSummary(now: Date = Date(), minutes: Int = 60) -> HourUsageSummary {
         pruneEvents(now: now)
-        let start = now.addingTimeInterval(-TimeInterval(minutes) * 60)
+        let calendar = Calendar.current
+        let endMinute = calendar.dateInterval(of: .minute, for: now)?.start ?? now
+        let start = calendar.date(
+            byAdding: .minute,
+            value: -(minutes - 1),
+            to: endMinute
+        ) ?? endMinute
         var tokens: Int64 = 0
         var usd: Double = 0
         var partial = false
@@ -176,7 +231,7 @@ public final class TokensCollector: @unchecked Sendable {
         for event in events where event.timestamp >= start && event.timestamp <= now {
             let delta = event.inputTokens + event.outputTokens
             tokens += delta
-            let key = event.model.isEmpty ? "unknown" : event.model
+            let key = shortModelKey(event.model)
             byModel[key, default: 0] += delta
             if event.costKnown {
                 usd += event.costUSD
@@ -189,19 +244,29 @@ public final class TokensCollector: @unchecked Sendable {
         if tokens <= 0 {
             shares = []
         } else {
-            let ranked = byModel.sorted { $0.value > $1.value }
+            let ranked = byModel.sorted {
+                if $0.value == $1.value {
+                    return $0.key < $1.key
+                }
+                return $0.value > $1.value
+            }
             var result: [ModelShare] = []
-            var accounted = 0.0
+            var namedTokens: Int64 = 0
             for (index, item) in ranked.enumerated() {
-                if index >= 2 {
-                    let rest = max(0, 100 - accounted)
-                    if rest >= 1 {
-                        result.append(ModelShare(model: "其他", percent: rest))
+                if index >= 3 {
+                    let remaining = tokens - namedTokens
+                    if remaining > 0 {
+                        result.append(
+                            ModelShare(
+                                model: "其他",
+                                percent: Double(remaining) * 100 / Double(tokens)
+                            )
+                        )
                     }
                     break
                 }
                 let pct = Double(item.value) * 100 / Double(tokens)
-                accounted += pct
+                namedTokens += item.value
                 result.append(ModelShare(model: item.key, percent: pct))
             }
             shares = result
@@ -217,41 +282,41 @@ public final class TokensCollector: @unchecked Sendable {
 
     private func candidateFiles(codexHome: URL, now: Date) throws -> [URL] {
         let fm = FileManager.default
-        var results: [URL] = []
-        let calendar = Calendar.current
-        let sessions = codexHome.appendingPathComponent("sessions")
-        for dayOffset in 0 ..< 3 {
-            guard let day = calendar.date(byAdding: .day, value: -dayOffset, to: now) else { continue }
-            let y = calendar.component(.year, from: day)
-            let m = calendar.component(.month, from: day)
-            let d = calendar.component(.day, from: day)
-            let dir = sessions
-                .appendingPathComponent(String(format: "%04d", y))
-                .appendingPathComponent(String(format: "%02d", m))
-                .appendingPathComponent(String(format: "%02d", d))
-            if let en = fm.enumerator(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) {
+        let cutoff = now.addingTimeInterval(-25 * 3600)
+        var results: [(url: URL, modified: Date)] = []
+        for root in [
+            codexHome.appendingPathComponent("sessions"),
+            codexHome.appendingPathComponent("archived_sessions"),
+        ] {
+            if let en = fm.enumerator(
+                at: root,
+                includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]
+            ) {
                 for case let url as URL in en where url.pathExtension == "jsonl" {
-                    results.append(url)
+                    let values = try? url.resourceValues(
+                        forKeys: [.contentModificationDateKey, .isRegularFileKey]
+                    )
+                    if values?.isRegularFile == true,
+                       let modified = values?.contentModificationDate,
+                       modified >= cutoff {
+                        results.append((url, modified))
+                    }
                 }
             }
         }
-        let archived = codexHome.appendingPathComponent("archived_sessions")
-        if let en = fm.enumerator(at: archived, includingPropertiesForKeys: [.contentModificationDateKey]) {
-            let cutoff = now.addingTimeInterval(-26 * 3600)
-            for case let url as URL in en where url.pathExtension == "jsonl" {
-                let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-                if let mtime = values?.contentModificationDate, mtime >= cutoff {
-                    results.append(url)
-                }
+        results.sort {
+            if $0.modified == $1.modified {
+                return $0.url.path < $1.url.path
             }
+            return $0.modified > $1.modified
         }
-        return results
+        return results.prefix(512).map(\.url)
     }
 
     private func ingest(file: URL, now: Date) throws {
-        let path = file.path
-        var state = fileStates[path] ?? FileState()
-        let attrs = try FileManager.default.attributesOfItem(atPath: path)
+        let identity = try fileIdentity(file)
+        var state = fileStates[identity] ?? FileState()
+        let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
         let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
         if state.offset > size {
             state = FileState()
@@ -262,8 +327,17 @@ public final class TokensCollector: @unchecked Sendable {
         }
         flushBurst(state: &state, now: now)
         state.offset = newOffset
-        fileStates[path] = state
+        fileStates[identity] = state
         pruneEvents(now: now)
+    }
+
+    private func fileIdentity(_ file: URL) throws -> String {
+        let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
+        if let device = attrs[.systemNumber] as? NSNumber,
+           let inode = attrs[.systemFileNumber] as? NSNumber {
+            return "\(device.uint64Value):\(inode.uint64Value)"
+        }
+        return "path:\(file.standardizedFileURL.path)"
     }
 
     private func processLine(_ line: Data, state: inout FileState, now: Date) {
@@ -281,6 +355,17 @@ public final class TokensCollector: @unchecked Sendable {
             }
         }
 
+        if type == "session_meta" {
+            if let payload = obj["payload"] as? [String: Any],
+               isForkedSession(payload) {
+                state.bootstrapReplay = true
+                if let timestamp = ISO8601Parsing.date(from: (obj["timestamp"] as? String) ?? "") {
+                    state.bootstrapSecond = Int64(timestamp.timeIntervalSince1970.rounded(.down))
+                }
+            }
+            return
+        }
+
         if type == "turn_context" {
             if let payload = obj["payload"] as? [String: Any],
                let model = payload["model"] as? String,
@@ -290,11 +375,36 @@ public final class TokensCollector: @unchecked Sendable {
             return
         }
 
+        if type == "event_msg",
+           let payload = obj["payload"] as? [String: Any],
+           (payload["type"] as? String) == "thread_settings_applied" {
+            if state.bootstrapReplay {
+                // Copied parent/subagent history can contain its own settings markers.
+                // Wait until records leave the file's bootstrap second before emitting.
+                state.bootstrapBoundary = true
+            } else {
+                state.legacyBootstrapDone = true
+                state.burstSecond = nil
+                state.burstItems = []
+            }
+            return
+        }
+
         guard type == "event_msg",
               let payload = obj["payload"] as? [String: Any],
               (payload["type"] as? String) == "token_count",
               let timestamp = ISO8601Parsing.date(from: (obj["timestamp"] as? String) ?? "")
         else { return }
+
+        if state.bootstrapReplay,
+           state.bootstrapBoundary,
+           Int64(timestamp.timeIntervalSince1970.rounded(.down)) > state.bootstrapSecond {
+            state.bootstrapReplay = false
+            state.bootstrapBoundary = false
+            state.legacyBootstrapDone = true
+            state.burstSecond = nil
+            state.burstItems = []
+        }
 
         if let model = payload["model"] as? String, !model.isEmpty {
             state.model = alias(model)
@@ -324,30 +434,52 @@ public final class TokensCollector: @unchecked Sendable {
                         output: total.output - previous.output,
                         total: total.total - previous.total
                     )
+                    state.previous = total
+                    if !state.bootstrapReplay {
+                        enqueueDelta(
+                            delta,
+                            lastUsage: lastUsage,
+                            model: state.model,
+                            timestamp: timestamp,
+                            state: &state,
+                            now: now
+                        )
+                    }
+                } else {
+                    // Compaction / reset: count only the current turn when available.
+                    flushBurst(state: &state, now: now)
+                    state.previous = total
+                    if !state.bootstrapReplay, let lastUsage {
+                        enqueueDelta(
+                            lastUsage,
+                            lastUsage: lastUsage,
+                            model: state.model,
+                            timestamp: timestamp,
+                            state: &state,
+                            now: now
+                        )
+                    }
+                }
+            } else {
+                // Establish the cumulative baseline, but count the current turn when provided.
+                flushBurst(state: &state, now: now)
+                state.previous = total
+                if !state.bootstrapReplay, let lastUsage {
                     enqueueDelta(
-                        delta,
+                        lastUsage,
                         lastUsage: lastUsage,
                         model: state.model,
                         timestamp: timestamp,
                         state: &state,
                         now: now
                     )
-                    state.previous = total
-                } else {
-                    // Compaction / reset: re-baseline without emitting a full cumulative spike.
-                    flushBurst(state: &state, now: now)
-                    state.previous = total
                 }
-            } else {
-                // Establish baseline without attributing pre-window cumulative to the rolling sum.
-                flushBurst(state: &state, now: now)
-                state.previous = total
             }
             return
         }
 
-        // Absolute last_token_usage only when cumulative totals are absent.
-        if state.previous == nil,
+        // Absolute last_token_usage when cumulative totals are absent.
+        if !state.bootstrapReplay,
            let last = lastUsage {
             enqueueDelta(
                 last,
@@ -368,9 +500,15 @@ public final class TokensCollector: @unchecked Sendable {
         state: inout FileState,
         now: Date
     ) {
+        if state.legacyBootstrapDone {
+            appendEvent(from: delta, model: model, timestamp: timestamp, now: now)
+            return
+        }
         let second = Int64(timestamp.timeIntervalSince1970.rounded(.down))
         if let burstSecond = state.burstSecond, burstSecond != second {
             flushBurst(state: &state, now: now)
+            appendEvent(from: delta, model: model, timestamp: timestamp, now: now)
+            return
         }
         if state.burstSecond == nil {
             state.burstSecond = second
@@ -385,6 +523,7 @@ public final class TokensCollector: @unchecked Sendable {
         state.burstSecond = nil
         state.burstItems = []
         guard !items.isEmpty else { return }
+        state.legacyBootstrapDone = true
 
         if items.count < historyReplayBurstThreshold {
             for item in items {
@@ -392,14 +531,18 @@ public final class TokensCollector: @unchecked Sendable {
             }
             return
         }
+        // Legacy bootstrap replay: all copied parent-history counters are baseline only.
+    }
 
-        // History replay: thousands of counters share one timestamp. Keep only the final
-        // turn's last_token_usage so the chart does not attribute the whole cumulative climb
-        // to a single wall-clock minute.
-        if let last = items.last?.lastUsage {
-            let item = items.last!
-            appendEvent(from: last, model: item.model, timestamp: item.timestamp, now: now)
+    private func isForkedSession(_ payload: [String: Any]) -> Bool {
+        if let forked = payload["forked_from_id"] as? String,
+           !forked.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
         }
+        guard let source = payload["source"] as? [String: Any] else {
+            return false
+        }
+        return source["subagent"] != nil
     }
 
     private func appendEvent(from counters: Counters, model: String, timestamp: Date, now: Date) {
@@ -449,6 +592,19 @@ public final class TokensCollector: @unchecked Sendable {
 
     private func alias(_ model: String) -> String {
         model == "gpt-5.6" ? "gpt-5.6-sol" : model
+    }
+
+    private func shortModelKey(_ model: String) -> String {
+        switch alias(model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+        case "gpt-5.6-sol":
+            return "sol"
+        case "gpt-5.6-terra":
+            return "terra"
+        case "gpt-5.6-luna":
+            return "luna"
+        default:
+            return "other"
+        }
     }
 
     private func price(counters: Counters, model: String) -> (usd: Double, known: Bool) {

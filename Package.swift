@@ -12,8 +12,16 @@ let package = Package(
         .executable(name: "CodexIslandSmoke", targets: ["CodexIslandSmoke"]),
     ],
     targets: [
+        .systemLibrary(
+            name: "CSQLite",
+            pkgConfig: "sqlite3",
+            providers: [
+                .brew(["sqlite3"])
+            ]
+        ),
         .target(
             name: "CodexIslandCore",
+            dependencies: ["CSQLite"],
             path: "Sources/CodexIslandCore"
         ),
         .executableTarget(

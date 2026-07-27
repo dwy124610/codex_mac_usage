@@ -7,6 +7,7 @@ struct CodexIslandSmoke {
         var failures = 0
         failures += runQuotaTests()
         failures += runTokenTests()
+        failures += runTokenIndexTests()
         failures += runTaskTests()
         failures += runLiveSmoke()
         if failures > 0 {
@@ -60,19 +61,19 @@ struct CodexIslandSmoke {
             return check(false, "token ingest \(error)")
         }
         let usage = collector.aggregate(now: now)
-        n += check(usage.inputTokens == 60, "input tokens \(usage.inputTokens)")
-        n += check(usage.cachedInputTokens == 20, "cached tokens")
-        n += check(usage.outputTokens == 15, "output tokens")
-        n += check(usage.totalTokens == 75, "total tokens")
-        n += check(abs(usage.estimatedUSD - 0.000333125) < 0.0000001, "usd \(usage.estimatedUSD)")
+        n += check(usage.inputTokens == 120, "input tokens \(usage.inputTokens)")
+        n += check(usage.cachedInputTokens == 40, "cached tokens")
+        n += check(usage.outputTokens == 30, "output tokens")
+        n += check(usage.totalTokens == 150, "total tokens")
+        n += check(abs(usage.estimatedUSD - 0.001005625) < 0.0000001, "usd \(usage.estimatedUSD)")
         n += check(!usage.costPartial, "cost partial")
 
-        // Minute bucket: delta lands at 09:03 → one non-zero minute when series ends at 10:00.
+        // First real turn and later delta land in their own minute buckets.
         let series = collector.minuteSeries(now: now, minutes: 60)
         n += check(series.count == 60, "minute series length \(series.count)")
         let active = series.filter { $0.totalTokens > 0 }
-        n += check(active.count == 1, "active minutes \(active.count)")
-        n += check(active.first?.totalTokens == 75, "minute tokens \(active.first?.totalTokens ?? -1)")
+        n += check(active.count == 2, "active minutes \(active.count)")
+        n += check(active.allSatisfy { $0.totalTokens == 75 }, "minute tokens \(active.map(\.totalTokens))")
 
         // Same-second history replay: many cumulative climbs must not explode one minute bucket.
         let replay = TokensCollector()
@@ -91,7 +92,103 @@ struct CodexIslandSmoke {
             return check(false, "replay ingest \(error)")
         }
         let replayUsage = replay.aggregate(now: now)
-        n += check(replayUsage.totalTokens == 100_050, "replay collapsed to last turn \(replayUsage.totalTokens)")
+        n += check(replayUsage.totalTokens == 0, "legacy replay discarded \(replayUsage.totalTokens)")
+
+        let fork = TokensCollector()
+        let forkJSONL = """
+        {"timestamp":"2026-07-27T09:20:00.101Z","type":"session_meta","payload":{"id":"child","forked_from_id":"parent","source":{"subagent":{"thread_spawn":{"parent_thread_id":"parent"}}}}}
+        {"timestamp":"2026-07-27T09:20:00.102Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"total_tokens":110},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"total_tokens":110}}}}
+        {"timestamp":"2026-07-27T09:20:00.103Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":200,"cached_input_tokens":40,"output_tokens":20,"total_tokens":220},"total_token_usage":{"input_tokens":300,"cached_input_tokens":60,"output_tokens":30,"total_tokens":330}}}}
+        {"timestamp":"2026-07-27T09:20:00.218Z","type":"event_msg","payload":{"type":"thread_settings_applied"}}
+        {"timestamp":"2026-07-27T09:20:12Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":50,"cached_input_tokens":10,"output_tokens":5,"total_tokens":55},"total_token_usage":{"input_tokens":350,"cached_input_tokens":70,"output_tokens":35,"total_tokens":385}}}}
+        """
+        do {
+            try fork.ingestJSONL(data: Data(forkJSONL.utf8), path: "fork.jsonl", now: now)
+        } catch {
+            return check(false, "fork ingest \(error)")
+        }
+        let forkUsage = fork.aggregate(now: now)
+        n += check(forkUsage.totalTokens == 55, "fork bootstrap excluded \(forkUsage.totalTokens)")
+
+        let reset = TokensCollector()
+        let resetBaseline = """
+        {"timestamp":"2026-07-27T09:30:00Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","total_token_usage":{"input_tokens":500,"cached_input_tokens":100,"output_tokens":80,"total_tokens":580}}}
+        """
+        let resetTurn = """
+        {"timestamp":"2026-07-27T09:31:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":5,"cached_input_tokens":1,"output_tokens":2,"total_tokens":7},"total_token_usage":{"input_tokens":20,"cached_input_tokens":5,"output_tokens":3,"total_tokens":23}}}}
+        """
+        do {
+            try reset.ingestJSONL(data: Data(resetBaseline.utf8), path: "reset.jsonl", now: now)
+            try reset.ingestJSONL(data: Data(resetTurn.utf8), path: "reset.jsonl", now: now)
+        } catch {
+            return check(false, "reset ingest \(error)")
+        }
+        let resetUsage = reset.aggregate(now: now)
+        n += check(resetUsage.totalTokens == 7, "reset uses last turn \(resetUsage.totalTokens)")
+
+        let models = TokensCollector()
+        let modelFixtures = [
+            ("sol.jsonl", "gpt-5.6-sol", 40),
+            ("terra.jsonl", "gpt-5.6-terra", 30),
+            ("luna.jsonl", "gpt-5.6-luna", 20),
+            ("other.jsonl", "future-model", 10),
+        ]
+        for (index, fixture) in modelFixtures.enumerated() {
+            let line = """
+            {"timestamp":"2026-07-27T09:4\(index):00Z","type":"event_msg","payload":{"type":"token_count","model":"\(fixture.1)","last_token_usage":{"input_tokens":\(fixture.2),"cached_input_tokens":0,"output_tokens":0,"total_tokens":\(fixture.2)},"total_token_usage":{"input_tokens":\(fixture.2),"cached_input_tokens":0,"output_tokens":0,"total_tokens":\(fixture.2)}}}
+            """
+            do {
+                try models.ingestJSONL(data: Data(line.utf8), path: fixture.0, now: now)
+            } catch {
+                return check(false, "model fixture \(error)")
+            }
+        }
+        let shares = models.hourSummary(now: now).modelShares.map(\.model)
+        n += check(shares == ["sol", "terra", "luna", "其他"], "top-three model shares \(shares)")
+
+        let minuteWindow = TokensCollector()
+        let minuteWindowJSONL = """
+        {"timestamp":"2026-07-27T09:00:50Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","last_token_usage":{"input_tokens":40,"cached_input_tokens":0,"output_tokens":0,"total_tokens":40},"total_token_usage":{"input_tokens":40,"cached_input_tokens":0,"output_tokens":0,"total_tokens":40}}}
+        {"timestamp":"2026-07-27T09:01:00Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","last_token_usage":{"input_tokens":60,"cached_input_tokens":0,"output_tokens":0,"total_tokens":60},"total_token_usage":{"input_tokens":100,"cached_input_tokens":0,"output_tokens":0,"total_tokens":100}}}
+        """
+        do {
+            try minuteWindow.ingestJSONL(
+                data: Data(minuteWindowJSONL.utf8),
+                path: "minute-window.jsonl",
+                now: ISO8601Parsing.date(from: "2026-07-27T10:00:45Z")!
+            )
+        } catch {
+            return check(false, "minute window fixture \(error)")
+        }
+        let minuteSummary = minuteWindow.hourSummary(
+            now: ISO8601Parsing.date(from: "2026-07-27T10:00:45Z")!
+        )
+        n += check(minuteSummary.totalTokens == 60, "hour window aligns to 60 minute buckets")
+
+        let sharedFixtures: [(String, Int64, Int64, Int64)] = [
+            ("normal", 120, 40, 30),
+            ("fork", 50, 10, 5),
+            ("reset", 5, 1, 2),
+            ("missing-last", 20, 5, 10),
+            ("legacy", 10, 2, 1),
+        ]
+        let fixturesRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("testdata/token_semantics_v2", isDirectory: true)
+        for fixture in sharedFixtures {
+            let shared = TokensCollector()
+            do {
+                let data = try Data(
+                    contentsOf: fixturesRoot.appendingPathComponent("\(fixture.0).jsonl")
+                )
+                try shared.ingestJSONL(data: data, path: "\(fixture.0).jsonl", now: now)
+            } catch {
+                return check(false, "shared token fixture \(fixture.0): \(error)")
+            }
+            let sharedUsage = shared.aggregate(now: now)
+            n += check(sharedUsage.inputTokens == fixture.1, "\(fixture.0) shared input")
+            n += check(sharedUsage.cachedInputTokens == fixture.2, "\(fixture.0) shared cached")
+            n += check(sharedUsage.outputTokens == fixture.3, "\(fixture.0) shared output")
+        }
         print("token fixtures ok")
         return n
     }
@@ -111,6 +208,56 @@ struct CodexIslandSmoke {
         return n
     }
 
+    static func runTokenIndexTests() -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-07-27T10:00:00Z")!
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return check(false, "create token index fixture directory \(error)")
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let indexURL = directory.appendingPathComponent("token-index-v2.json")
+        let jsonl = """
+        {"timestamp":"2026-07-27T09:40:00Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","last_token_usage":{"input_tokens":40,"cached_input_tokens":10,"output_tokens":4,"total_tokens":44},"total_token_usage":{"input_tokens":40,"cached_input_tokens":10,"output_tokens":4,"total_tokens":44}}}
+        """
+        do {
+            let first = TokensCollector(indexURL: indexURL)
+            try first.ingestJSONL(data: Data(jsonl.utf8), path: "persist.jsonl", now: now)
+            try first.saveIndex()
+            let restored = TokensCollector(indexURL: indexURL)
+            let usage = restored.aggregate(now: now)
+            n += check(usage.totalTokens == 44, "persisted token total \(usage.totalTokens)")
+            n += check(restored.loadedPersistentIndex, "persistent token index loaded")
+        } catch {
+            return check(false, "token index persistence \(error)")
+        }
+
+        let codexHome = directory.appendingPathComponent("codex", isDirectory: true)
+        let sessions = codexHome.appendingPathComponent("sessions/2026/07/27", isDirectory: true)
+        let archived = codexHome.appendingPathComponent("archived_sessions", isDirectory: true)
+        let liveFile = sessions.appendingPathComponent("rollout.jsonl")
+        let archivedFile = archived.appendingPathComponent("rollout.jsonl")
+        do {
+            try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: archived, withIntermediateDirectories: true)
+            try Data((jsonl + "\n").utf8).write(to: liveFile)
+            try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: liveFile.path)
+            let moving = TokensCollector()
+            let firstUsage = moving.collect(codexHome: codexHome, now: now).0
+            try FileManager.default.moveItem(at: liveFile, to: archivedFile)
+            let secondUsage = moving.collect(codexHome: codexHome, now: now).0
+            n += check(firstUsage.totalTokens == 44, "initial moved-file total \(firstUsage.totalTokens)")
+            n += check(secondUsage.totalTokens == 44, "archived file not duplicated \(secondUsage.totalTokens)")
+        } catch {
+            return check(false, "token file move fixture \(error)")
+        }
+        print("token index fixtures ok")
+        return n
+    }
+
     static func runLiveSmoke() -> Int {
         var n = 0
         let paths = AppPaths.defaults()
@@ -125,17 +272,22 @@ struct CodexIslandSmoke {
 
         // Token scan can be heavy; only sample today's folder via a bounded collector call with timeout feel.
         let started = Date()
-        let tokens = TokensCollector()
+        let tokens = TokensCollector(indexURL: TokensCollector.defaultIndexURL())
+        let hadTokenIndex = tokens.loadedPersistentIndex
         let (usage, minutes, summary, tokHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
         let elapsed = Date().timeIntervalSince(started)
         let activeMinutes = minutes.filter { $0.totalTokens > 0 }.count
         print(
-            "live tokens health=\(tokHealth.status.rawValue) total=\(usage.totalTokens) hour=\(summary.caption) minutePoints=\(minutes.count) activeMinutes=\(activeMinutes) elapsed=\(String(format: "%.1f", elapsed))s"
+            "live tokens health=\(tokHealth.status.rawValue) total=\(usage.totalTokens) input=\(usage.inputTokens) cached=\(usage.cachedInputTokens) output=\(usage.outputTokens) cost=\(String(format: "%.6f", usage.estimatedUSD)) hourTotal=\(summary.totalTokens) hour=\(summary.caption) minutePoints=\(minutes.count) activeMinutes=\(activeMinutes) elapsed=\(String(format: "%.1f", elapsed))s"
         )
         n += check(tokHealth.status == .ok, "live tokens collect")
         n += check(minutes.count == 60, "live minute series length")
         n += check(!summary.caption.isEmpty, "hour summary caption")
-        n += check(elapsed < 120, "token scan finished under 120s")
+        if hadTokenIndex {
+            n += check(elapsed < 3, "indexed token scan finished under 3s (\(elapsed)s)")
+        } else {
+            n += check(elapsed < 120, "initial token rebuild finished under 120s")
+        }
         return n
     }
 }
