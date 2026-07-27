@@ -42,34 +42,31 @@ struct CompactIslandView: View {
         let summary = hasUsageData ? snapshot?.hourSummary : nil
         let weekly = hasQuotaData ? snapshot?.quota?.window(for: .weekly) : nil
         return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 3) {
-                        SourceBadge(source: source)
-                        Text("近1h")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(color.opacity(0.8))
-                    }
-                    Text(summary.map { ResetFormatting.tokens($0.totalTokens) } ?? "—")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundStyle(color)
-                        .monospacedDigit()
-                        .islandReadable()
-                }
-                .padding(.trailing, 2)
+            HStack(spacing: 3) {
+                SourceBadge(source: source)
+                Text("近1h")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(color.opacity(0.8))
+            }
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(summary.map { ResetFormatting.usd($0.estimatedUSD, partial: $0.costPartial) } ?? "—")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(color)
-                        .lineLimit(1)
-                        .islandReadable()
-                    Text(hasUsageData ? "\(snapshot?.tasks.count ?? 0) 进行中" : "— 进行中")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(color.opacity(0.7))
-                        .lineLimit(1)
-                        .islandReadable()
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(summary.map { ResetFormatting.tokens($0.totalTokens) } ?? "—")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+                    .monospacedDigit()
+                    .islandReadable()
+
+                Text(summary.map { ResetFormatting.usd($0.estimatedUSD, partial: $0.costPartial) } ?? "—")
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .islandReadable()
+
+                Text(hasUsageData ? "\(snapshot?.tasks.count ?? 0) 进行中" : "— 进行中")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(color.opacity(0.75))
+                    .lineLimit(1)
+                    .islandReadable()
             }
 
             HStack(spacing: 4) {
@@ -78,7 +75,7 @@ struct CompactIslandView: View {
                     .foregroundStyle(color.opacity(0.4))
                 Text(weekly?.resetsAt.map(ResetFormatting.resetDateLabel) ?? "重置 —")
             }
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(color.opacity(0.82))
             .monospacedDigit()
             .lineLimit(1)
