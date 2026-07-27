@@ -73,6 +73,25 @@ struct CodexIslandSmoke {
         let active = series.filter { $0.totalTokens > 0 }
         n += check(active.count == 1, "active minutes \(active.count)")
         n += check(active.first?.totalTokens == 75, "minute tokens \(active.first?.totalTokens ?? -1)")
+
+        // Same-second history replay: many cumulative climbs must not explode one minute bucket.
+        let replay = TokensCollector()
+        var replayLines = ["{\"timestamp\":\"2026-07-27T09:10:00Z\",\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5.6-sol\"}}"]
+        for i in 0 ..< 20 {
+            let input = (i + 1) * 100_000
+            let lastIn = 100_000
+            let lastOut = 50
+            replayLines.append(
+                "{\"timestamp\":\"2026-07-27T09:10:00.1\(String(format: "%02d", i))Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"last_token_usage\":{\"input_tokens\":\(lastIn),\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":\(lastOut),\"total_tokens\":\(lastIn + lastOut)},\"total_token_usage\":{\"input_tokens\":\(input),\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":\((i + 1) * 50),\"total_tokens\":\(input + (i + 1) * 50)}}}"
+            )
+        }
+        do {
+            try replay.ingestJSONL(data: Data(replayLines.joined(separator: "\n").utf8), path: "replay.jsonl", now: now)
+        } catch {
+            return check(false, "replay ingest \(error)")
+        }
+        let replayUsage = replay.aggregate(now: now)
+        n += check(replayUsage.totalTokens == 100_050, "replay collapsed to last turn \(replayUsage.totalTokens)")
         print("token fixtures ok")
         return n
     }

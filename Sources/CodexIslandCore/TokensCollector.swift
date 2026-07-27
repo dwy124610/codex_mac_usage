@@ -25,7 +25,21 @@ public final class TokensCollector: @unchecked Sendable {
         var previous: Counters?
         var model: String = ""
         var generation: String = ""
+        /// Same-second `token_count` burst (Codex often backfills thousands of historical
+        /// counters with one wall-clock timestamp when a subagent rollout opens).
+        var burstSecond: Int64?
+        var burstItems: [BurstItem] = []
     }
+
+    private struct BurstItem {
+        var delta: Counters
+        var lastUsage: Counters?
+        var timestamp: Date
+        var model: String
+    }
+
+    /// ≥ this many token deltas in the same second ⇒ treat as history replay, not live usage.
+    private let historyReplayBurstThreshold = 8
 
     private var fileStates: [String: FileState] = [:]
     private var events: [TokenEvent] = []
@@ -73,6 +87,7 @@ public final class TokensCollector: @unchecked Sendable {
             if lineData.count > maxLineBytes { continue }
             processLine(lineData, state: &state, now: now)
         }
+        flushBurst(state: &state, now: now)
         state.offset = UInt64(data.count)
         fileStates[path] = state
         pruneEvents(now: now)
@@ -245,6 +260,7 @@ public final class TokensCollector: @unchecked Sendable {
         for line in lines {
             processLine(line, state: &state, now: now)
         }
+        flushBurst(state: &state, now: now)
         state.offset = newOffset
         fileStates[path] = state
         pruneEvents(now: now)
@@ -258,6 +274,7 @@ public final class TokensCollector: @unchecked Sendable {
 
         if let gen = obj["source_generation"] as? String ?? (obj["payload"] as? [String: Any])?["source_generation"] as? String {
             if !gen.isEmpty, gen != state.generation {
+                flushBurst(state: &state, now: now)
                 state.generation = gen
                 state.previous = nil
                 state.model = ""
@@ -288,6 +305,7 @@ public final class TokensCollector: @unchecked Sendable {
             ?? (payload["total_token_usage"] as? [String: Any])
         let lastDict = (info?["last_token_usage"] as? [String: Any])
             ?? (payload["last_token_usage"] as? [String: Any])
+        let lastUsage = lastDict.flatMap(parseCounters)
 
         if let totalDict, let total = parseCounters(totalDict) {
             if let previous = state.previous {
@@ -306,14 +324,23 @@ public final class TokensCollector: @unchecked Sendable {
                         output: total.output - previous.output,
                         total: total.total - previous.total
                     )
-                    appendEvent(from: delta, model: state.model, timestamp: timestamp, now: now)
+                    enqueueDelta(
+                        delta,
+                        lastUsage: lastUsage,
+                        model: state.model,
+                        timestamp: timestamp,
+                        state: &state,
+                        now: now
+                    )
                     state.previous = total
                 } else {
                     // Compaction / reset: re-baseline without emitting a full cumulative spike.
+                    flushBurst(state: &state, now: now)
                     state.previous = total
                 }
             } else {
                 // Establish baseline without attributing pre-window cumulative to the rolling sum.
+                flushBurst(state: &state, now: now)
                 state.previous = total
             }
             return
@@ -321,9 +348,57 @@ public final class TokensCollector: @unchecked Sendable {
 
         // Absolute last_token_usage only when cumulative totals are absent.
         if state.previous == nil,
-           let lastDict,
-           let last = parseCounters(lastDict) {
-            appendEvent(from: last, model: state.model, timestamp: timestamp, now: now)
+           let last = lastUsage {
+            enqueueDelta(
+                last,
+                lastUsage: last,
+                model: state.model,
+                timestamp: timestamp,
+                state: &state,
+                now: now
+            )
+        }
+    }
+
+    private func enqueueDelta(
+        _ delta: Counters,
+        lastUsage: Counters?,
+        model: String,
+        timestamp: Date,
+        state: inout FileState,
+        now: Date
+    ) {
+        let second = Int64(timestamp.timeIntervalSince1970.rounded(.down))
+        if let burstSecond = state.burstSecond, burstSecond != second {
+            flushBurst(state: &state, now: now)
+        }
+        if state.burstSecond == nil {
+            state.burstSecond = second
+        }
+        state.burstItems.append(
+            BurstItem(delta: delta, lastUsage: lastUsage, timestamp: timestamp, model: model)
+        )
+    }
+
+    private func flushBurst(state: inout FileState, now: Date) {
+        let items = state.burstItems
+        state.burstSecond = nil
+        state.burstItems = []
+        guard !items.isEmpty else { return }
+
+        if items.count < historyReplayBurstThreshold {
+            for item in items {
+                appendEvent(from: item.delta, model: item.model, timestamp: item.timestamp, now: now)
+            }
+            return
+        }
+
+        // History replay: thousands of counters share one timestamp. Keep only the final
+        // turn's last_token_usage so the chart does not attribute the whole cumulative climb
+        // to a single wall-clock minute.
+        if let last = items.last?.lastUsage {
+            let item = items.last!
+            appendEvent(from: last, model: item.model, timestamp: item.timestamp, now: now)
         }
     }
 
