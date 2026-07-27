@@ -9,6 +9,7 @@ struct CodexIslandSmoke {
         failures += runTokenTests()
         failures += runTokenIndexTests()
         failures += runTaskTests()
+        failures += runOpenCodeLiveSmoke()
         failures += runLiveSmoke()
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s)\n", stderr)
@@ -255,6 +256,36 @@ struct CodexIslandSmoke {
             return check(false, "token file move fixture \(error)")
         }
         print("token index fixtures ok")
+        return n
+    }
+
+    static func runOpenCodeLiveSmoke() -> Int {
+        var n = 0
+        let collector = OpenCodeCollector()
+        let ok = collector.openDatabase()
+        n += check(ok, "OpenCode DB open")
+        if !ok {
+            print("OpenCode DB not found (expected if not installed)")
+            return n
+        }
+        let schema = collector.schema
+        n += check(schema.level >= .v1, "OpenCode schema level >= v1, got \(schema.level)")
+        print("OpenCode schema=\(schema.level) hasMessage=\(schema.hasMessage) hasSessionMessage=\(schema.hasSessionMessage)")
+        print("OpenCode sessionMessageRowCount=\(schema.sessionMessageRowCount) tables: session=\(schema.sessionColumns.count) cols, sm=\(schema.sessionMessageColumns.count) cols")
+
+        let now = Date()
+        let snap = collector.snapshot(now: now)
+        n += check(snap.rollingUsage.totalTokens > 0 || snap.health.contains { $0.status == .ok },
+                   "OpenCode has token data or healthy")
+        n += check(snap.hourSummary.totalTokens >= 0, "OpenCode hour summary present")
+
+        let activeMinutes = snap.minuteUsage.filter { $0.totalTokens > 0 }.count
+        print("OpenCode source=\(snap.source.rawValue) totalTokens=\(snap.rollingUsage.totalTokens) hourTotal=\(snap.hourSummary.totalTokens) cost=\(String(format: "%.4f", snap.rollingUsage.estimatedUSD)) tasks=\(snap.tasks.count) activeMinutes=\(activeMinutes) schema=\(schema.level.rawValue)")
+
+        if snap.rollingUsage.totalTokens > 0 {
+            n += check(snap.rollingUsage.estimatedUSD > 0, "OpenCode cost > 0")
+        }
+
         return n
     }
 

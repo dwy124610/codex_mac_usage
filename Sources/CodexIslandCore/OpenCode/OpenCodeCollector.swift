@@ -59,31 +59,37 @@ public final class OpenCodeCollector: @unchecked Sendable {
     }
 
     public func snapshot(now: Date) -> SourceSnapshot {
-        guard enabled, let _ = dbPath, schema.level >= .v2 else {
-            return emptySnapshot(now: now)
+        guard enabled, let _ = dbPath, schema.level >= .summaryOnly else {
+            return emptySnapshot(now: now, error: .sourceUnavailable)
         }
         reopenIfNeeded(now: now)
         incrementalCollect(now: now)
         pruneEvents(now: now)
+
+        // If no per-message events from session_message, try message table (v1)
+        if events.isEmpty && schema.level >= .v1 {
+            rebuildFromMessagesV1(now: now)
+        }
+
+        // If still empty, use session table cumulative data (summary-only)
+        if events.isEmpty && schema.level >= .summaryOnly {
+            rebuildFromSessions(now: now)
+        }
+
         let (rolling, _) = aggregateRolling(now: now)
         let minutes = minuteSeries(now: now, minutes: 60)
         let summary = hourSummary(now: now, minutes: 60)
         let tasks = resolveTasks(now: now)
+
         let health: CollectorHealth
-        if schema.level >= .v2 {
-            health = CollectorHealth(
-                collector: .tokens,
-                status: .ok,
-                checkedAt: now
-            )
+        if schema.level >= .v1 || !events.isEmpty {
+            health = CollectorHealth(collector: .tokens, status: .ok, checkedAt: now)
+        } else if schema.level >= .summaryOnly {
+            health = CollectorHealth(collector: .tokens, status: .ok, checkedAt: now)
         } else {
-            health = CollectorHealth(
-                collector: .tokens,
-                status: .error,
-                checkedAt: now,
-                errorCode: .schemaUnsupported
-            )
+            health = CollectorHealth(collector: .tokens, status: .error, checkedAt: now, errorCode: .schemaUnsupported)
         }
+
         return SourceSnapshot(
             source: .opencode,
             quota: nil,
@@ -95,11 +101,77 @@ public final class OpenCodeCollector: @unchecked Sendable {
         )
     }
 
+    // MARK: - v2: session_message
+
     public func rebuildFull24h(now: Date) {
         let cutoff = Int64((now.timeIntervalSince1970 - maxEventAge) * 1000)
         let rows = sqlite.queryRecentAssistantMessages(since: cutoff, limit: 5000)
+        if rows.isEmpty { return }
+        rebuildEvents(from: rows, now: now)
+    }
+
+    public func incrementalCollect(now: Date) {
+        let schemaLevel = schema.level
+        guard schemaLevel >= .v2 else { return }
+        let rows = sqlite.queryIncrementalMessages(
+            since: cursor.lastTimeCreatedMS,
+            afterID: cursor.lastMessageID,
+            limit: 2000
+        )
+        guard !rows.isEmpty else { return }
+        appendEvents(from: rows, now: now)
+    }
+
+    // MARK: - v1: message table fallback
+
+    private func rebuildFromMessagesV1(now: Date) {
+        let cutoff = Int64((now.timeIntervalSince1970 - maxEventAge) * 1000)
+        let rows = sqlite.queryRecentMessagesV1(since: cutoff, limit: 5000)
+        if rows.isEmpty { return }
+        rebuildEvents(from: rows, now: now)
+    }
+
+    // MARK: - Summary-only: session table
+
+    private func rebuildFromSessions(now: Date) {
+        let cutoff = Int64((now.timeIntervalSince1970 - maxEventAge) * 1000)
+        let sessions = sqlite.querySessionSummaries(since: cutoff)
+        guard !sessions.isEmpty else { return }
+        var newEvents: [UsageEvent] = []
+        for s in sessions {
+            trackedSessions[s.id] = (s.title, "")
+            let ts = Date(timeIntervalSince1970: Double(s.timeCreated) / 1000)
+            newEvents.append(UsageEvent(
+                id: s.id,
+                source: .opencode,
+                sessionID: s.id,
+                timestamp: ts,
+                providerID: "opencode",
+                modelID: "unknown",
+                tokens: TokenBreakdown(
+                    input: s.tokensInput,
+                    output: s.tokensOutput,
+                    reasoning: s.tokensReasoning,
+                    cacheRead: s.tokensCacheRead,
+                    cacheWrite: 0
+                ),
+                costUSD: s.cost
+            ))
+            if s.timeCreated > cursor.lastTimeCreatedMS || (s.timeCreated == cursor.lastTimeCreatedMS && s.id > cursor.lastMessageID) {
+                cursor.lastTimeCreatedMS = s.timeCreated
+                cursor.lastMessageID = s.id
+            }
+        }
+        events = newEvents
+    }
+
+    // MARK: - Common event builders
+
+    private func rebuildEvents(from rows: [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String, title: String)], now: Date) {
         var newEvents: [UsageEvent] = []
         var sessions: [String: (String, String)] = [:]
+        var maxMS = cursor.lastTimeCreatedMS
+        var maxID = cursor.lastMessageID
         for row in rows {
             guard let decoded = OpenCodeMessageDecoder.decode(
                 id: row.id,
@@ -119,29 +191,23 @@ public final class OpenCodeCollector: @unchecked Sendable {
                 tokens: decoded.tokens,
                 costUSD: decoded.cost
             ))
-            let ts = decoded.timestamp.timeIntervalSince1970
-            let ms = Int64(ts * 1000)
-            if ms > cursor.lastTimeCreatedMS || (ms == cursor.lastTimeCreatedMS && decoded.id > cursor.lastMessageID) {
-                cursor.lastTimeCreatedMS = ms
-                cursor.lastMessageID = decoded.id
+            if row.timeCreated > maxMS || (row.timeCreated == maxMS && row.id > maxID) {
+                maxMS = row.timeCreated
+                maxID = row.id
             }
         }
         events = newEvents
         trackedSessions = sessions
+        cursor.lastTimeCreatedMS = maxMS
+        cursor.lastMessageID = maxID
     }
 
-    public func incrementalCollect(now: Date) {
-        let rows = sqlite.queryIncrementalMessages(
-            since: cursor.lastTimeCreatedMS,
-            afterID: cursor.lastMessageID,
-            limit: 2000
-        )
-        guard !rows.isEmpty else { return }
+    private func appendEvents(from rows: [(id: String, sessionID: String, timeCreated: Int64, dataJSON: String)], now: Date) {
         for row in rows {
             guard let decoded = OpenCodeMessageDecoder.decode(
                 id: row.id,
                 sessionID: row.sessionID,
-                title: "",
+                title: trackedSessions[row.sessionID]?.title ?? "",
                 timeCreatedMS: row.timeCreated,
                 dataJSON: row.dataJSON
             ) else { continue }
@@ -169,11 +235,13 @@ public final class OpenCodeCollector: @unchecked Sendable {
         let start = now.addingTimeInterval(-24 * 3600)
         var input: Int64 = 0
         var output: Int64 = 0
+        var total: Int64 = 0
         var usd: Double = 0
         var partial = false
         for ev in events where ev.timestamp >= start && ev.timestamp <= now {
             input += ev.tokens.input
             output += ev.tokens.output
+            total += ev.tokens.displayTotal
             if let cost = ev.costUSD {
                 usd += cost
             } else {
@@ -186,7 +254,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
                 windowEnd: now,
                 inputTokens: input,
                 outputTokens: output,
-                totalTokens: input + output,
+                totalTokens: total,
                 estimatedUSD: usd,
                 costPartial: partial
             ),
@@ -271,7 +339,15 @@ public final class OpenCodeCollector: @unchecked Sendable {
     }
 
     private func resolveTasks(now: Date) -> [IslandTask] {
-        let rows = sqlite.queryRunningCandidates(now: now, activeWindow: 120)
+        var rows: [(messageID: String, sessionID: String, timeCreated: Int64, dataJSON: String)] = []
+        if schema.level >= .v2 {
+            rows = sqlite.queryRunningCandidatesV2(now: now, activeWindow: 120)
+        }
+        if rows.isEmpty && schema.level >= .v1 {
+            let v1rows = sqlite.queryRunningCandidatesV1(now: now, activeWindow: 120)
+            rows = v1rows
+        }
+        if rows.isEmpty { return [] }
         var results: [IslandTask] = []
         let bySession = Dictionary(grouping: rows, by: { $0.sessionID })
         for (sessionID, candidates) in bySession {
@@ -302,7 +378,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
         return results
     }
 
-    private func emptySnapshot(now: Date) -> SourceSnapshot {
+    private func emptySnapshot(now: Date, error: CollectorErrorCode) -> SourceSnapshot {
         SourceSnapshot(
             source: .opencode,
             rollingUsage: .empty(now: now),
@@ -310,12 +386,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
             hourSummary: .empty,
             tasks: [],
             health: [
-                CollectorHealth(
-                    collector: .tokens,
-                    status: .error,
-                    checkedAt: now,
-                    errorCode: .sourceUnavailable
-                )
+                CollectorHealth(collector: .tokens, status: .error, checkedAt: now, errorCode: error)
             ]
         )
     }

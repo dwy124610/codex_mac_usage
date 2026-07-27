@@ -15,6 +15,16 @@ public struct DecodedMessage: Equatable, Sendable {
 }
 
 public enum OpenCodeMessageDecoder {
+    /// Decodes both v1 (message table) and v2 (session_message table) JSON formats.
+    ///
+    /// v1 format (message.data):
+    ///   { "role":"assistant", "cost":0, "tokens":{"input":N,"output":N,"reasoning":N,"cache":{"read":N,"write":N}},
+    ///     "modelID":"...", "providerID":"...", "time":{"created":ms,"completed":ms}, "agent":"..." }
+    ///
+    /// v2 format (session_message.data):
+    ///   { "agent":"...", "model":{"id":"...","providerID":"..."}, "cost":N,
+    ///     "tokens":{"input":N,"output":N,"reasoning":N,"cache":{"read":N,"write":N}},
+    ///     "time":{"created":ms,"completed":ms} }
     public static func decode(
         id: String,
         sessionID: String,
@@ -29,9 +39,13 @@ public enum OpenCodeMessageDecoder {
         let timestamp = Date(timeIntervalSince1970: Double(timeCreatedMS) / 1000)
         let agent = obj["agent"] as? String
 
+        // v1: modelID/provderID top-level; v2: model.id / model.providerID
         var modelID: String?
         var providerID: String?
-        if let model = obj["model"] as? [String: Any] {
+        if let v1id = obj["modelID"] as? String {
+            modelID = v1id
+            providerID = obj["providerID"] as? String
+        } else if let model = obj["model"] as? [String: Any] {
             modelID = model["id"] as? String
             providerID = model["providerID"] as? String
         }
@@ -59,6 +73,7 @@ public enum OpenCodeMessageDecoder {
             }
         }
 
+        // v1: content.tool.state.status; v2: same format potentially
         if let content = obj["content"] as? [String: Any],
            let toolState = content["tool"] as? [String: Any],
            let state = toolState["state"] as? [String: Any],

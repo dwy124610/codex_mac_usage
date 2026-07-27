@@ -24,6 +24,7 @@ public struct OpenCodeSchemaInfo: Equatable, Sendable {
     public var hasPart: Bool
     public var sessionColumns: [String]
     public var sessionMessageColumns: [String]
+    public var sessionMessageRowCount: Int64
 
     public static let unsupported = OpenCodeSchemaInfo(
         level: .unsupported,
@@ -31,7 +32,8 @@ public struct OpenCodeSchemaInfo: Equatable, Sendable {
         hasMessage: false,
         hasPart: false,
         sessionColumns: [],
-        sessionMessageColumns: []
+        sessionMessageColumns: [],
+        sessionMessageRowCount: 0
     )
 }
 
@@ -47,15 +49,20 @@ public enum OpenCodeSchema {
 
         let sessionCols = pragmaTableInfo(db: db, table: "session")
         let smCols = hasSM ? pragmaTableInfo(db: db, table: "session_message") : []
+        let smCount = hasSM ? tableRowCount(db: db, table: "session_message") : 0
 
-        if hasSM && smCols.contains("type") {
+        let hasSessionCostCol = sessionCols.contains("cost")
+        let hasSessionTokens = sessionCols.contains("tokens_input")
+
+        if hasSM && smCols.contains("type") && smCount > 0 {
             return OpenCodeSchemaInfo(
                 level: .v2,
                 hasSessionMessage: true,
                 hasMessage: hasM,
                 hasPart: hasP,
                 sessionColumns: sessionCols,
-                sessionMessageColumns: smCols
+                sessionMessageColumns: smCols,
+                sessionMessageRowCount: smCount
             )
         }
         if hasM {
@@ -65,17 +72,22 @@ public enum OpenCodeSchema {
                 hasMessage: true,
                 hasPart: hasP,
                 sessionColumns: sessionCols,
-                sessionMessageColumns: []
+                sessionMessageColumns: [],
+                sessionMessageRowCount: 0
             )
         }
-        return OpenCodeSchemaInfo(
-            level: .summaryOnly,
-            hasSessionMessage: false,
-            hasMessage: false,
-            hasPart: false,
-            sessionColumns: sessionCols,
-            sessionMessageColumns: []
-        )
+        if hasSessionCostCol || hasSessionTokens {
+            return OpenCodeSchemaInfo(
+                level: .summaryOnly,
+                hasSessionMessage: false,
+                hasMessage: false,
+                hasPart: false,
+                sessionColumns: sessionCols,
+                sessionMessageColumns: [],
+                sessionMessageRowCount: 0
+            )
+        }
+        return .unsupported
     }
 
     static func queryTables(db: OpaquePointer) -> [String] {
@@ -105,5 +117,17 @@ public enum OpenCodeSchema {
             }
         }
         return cols
+    }
+
+    static func tableRowCount(db: OpaquePointer, table: String) -> Int64 {
+        let sql = "SELECT count(*) FROM \(table)"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+              let stmt else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        if sqlite3_step(stmt) == SQLITE_ROW {
+            return sqlite3_column_int64(stmt, 0)
+        }
+        return 0
     }
 }
