@@ -64,17 +64,18 @@ public final class OpenCodeCollector: @unchecked Sendable {
         }
         reopenIfNeeded(now: now)
         incrementalCollect(now: now)
-        pruneEvents(now: now)
 
-        // If no per-message events from session_message, try message table (v1)
-        if events.isEmpty && schema.level >= .v1 {
+        // Always rebuild v1 data when schema is v1 (message table has real data)
+        if schema.level >= .v1 {
             rebuildFromMessagesV1(now: now)
         }
 
-        // If still empty, use session table cumulative data (summary-only)
+        // Use session table cumulative data when per-message data unavailable
         if events.isEmpty && schema.level >= .summaryOnly {
             rebuildFromSessions(now: now)
         }
+
+        pruneEvents(now: now)
 
         let (rolling, _) = aggregateRolling(now: now)
         let minutes = minuteSeries(now: now, minutes: 60)
@@ -341,11 +342,10 @@ public final class OpenCodeCollector: @unchecked Sendable {
     private func resolveTasks(now: Date) -> [IslandTask] {
         var rows: [(messageID: String, sessionID: String, timeCreated: Int64, dataJSON: String)] = []
         if schema.level >= .v2 {
-            rows = sqlite.queryRunningCandidatesV2(now: now, activeWindow: 120)
+            rows = sqlite.queryRunningCandidatesV2(now: now, activeWindow: 300)
         }
         if rows.isEmpty && schema.level >= .v1 {
-            let v1rows = sqlite.queryRunningCandidatesV1(now: now, activeWindow: 120)
-            rows = v1rows
+            rows = sqlite.queryRunningCandidatesV1(now: now, activeWindow: 300)
         }
         if rows.isEmpty { return [] }
         var results: [IslandTask] = []
@@ -355,7 +355,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
             guard let decoded = OpenCodeMessageDecoder.decode(
                 id: latest.messageID,
                 sessionID: sessionID,
-                title: trackedSessions[sessionID]?.title ?? "",
+                title: "",
                 timeCreatedMS: latest.timeCreated,
                 dataJSON: latest.dataJSON
             ), decoded.timeCompleted == nil else { continue }
@@ -364,7 +364,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
             let activeWindow: TimeInterval = decoded.hasRunningTool ? 600 : 120
             guard age <= activeWindow else { continue }
 
-            let title = TitleSanitizer.sanitize(trackedSessions[sessionID]?.title ?? "")
+            let title = TitleSanitizer.sanitize(trackedSessions[sessionID]?.title ?? sessionTitleFromDB(sessionID: sessionID))
             let confidence: TaskConfidence = decoded.hasRunningTool ? .inferred : .recent
             results.append(IslandTask(
                 id: sessionID,
@@ -376,6 +376,15 @@ public final class OpenCodeCollector: @unchecked Sendable {
             ))
         }
         return results
+    }
+
+    private func sessionTitleFromDB(sessionID: String) -> String {
+        let cutoff = Int64((Date().timeIntervalSince1970 - 86400) * 1000)
+        let sessions = sqlite.querySessionSummaries(since: cutoff)
+        for s in sessions where s.id == sessionID {
+            return s.title
+        }
+        return ""
     }
 
     private func emptySnapshot(now: Date, error: CollectorErrorCode) -> SourceSnapshot {

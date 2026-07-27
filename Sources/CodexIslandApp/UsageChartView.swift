@@ -19,15 +19,24 @@ enum ChartFilter: String, CaseIterable {
 struct UsageChartView: View {
     let points: [MinuteUsagePoint]
     let summary: HourUsageSummary
-    var sourceFilter: ChartFilter = .all
+    @State private var sourceFilter: ChartFilter = .all
     var codexPoints: [MinuteUsagePoint]?
     var opencodePoints: [MinuteUsagePoint]?
+    var opencodeSummary: HourUsageSummary?
 
     private var activePoints: [MinuteUsagePoint] {
         switch sourceFilter {
         case .all: points
         case .codex: codexPoints ?? points
         case .opencode: opencodePoints ?? []
+        }
+    }
+
+    private var activeSummary: HourUsageSummary {
+        switch sourceFilter {
+        case .all: summary
+        case .codex: summary
+        case .opencode: opencodeSummary ?? summary
         }
     }
 
@@ -57,7 +66,7 @@ struct UsageChartView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(summary.caption)
+                Text(activeSummary.caption)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(lineColor)
                     .lineLimit(2)
@@ -66,10 +75,7 @@ struct UsageChartView: View {
                     .shadow(color: .black.opacity(0.7), radius: 1.2, y: 0.5)
                 Spacer(minLength: 0)
                 if codexPoints != nil || opencodePoints != nil {
-                    Picker("来源", selection: Binding(
-                        get: { sourceFilter },
-                        set: { _ in }
-                    )) {
+                    Picker("来源", selection: $sourceFilter) {
                         ForEach(ChartFilter.allCases, id: \.self) { f in
                             Text(f.label).tag(f)
                         }
@@ -84,7 +90,7 @@ struct UsageChartView: View {
                 Text("暂无分钟级曲线")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(lineColor.opacity(0.7))
-                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .center)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
             } else {
                 Chart {
                     ForEach(activePoints) { point in
@@ -173,7 +179,7 @@ struct UsageChartView: View {
                     }
                 }
                 .chartLegend(.hidden)
-                .frame(height: 92)
+                .frame(height: 60)
             }
         }
         .padding(.horizontal, 6)

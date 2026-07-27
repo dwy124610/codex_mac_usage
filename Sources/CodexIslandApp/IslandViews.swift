@@ -71,42 +71,37 @@ struct CompactIslandView: View {
         }
     }
 
+    // Mirror codexSection layout: badge+label+bigNumber | secondaryInfo
     private func openCodeSection(oc: SourceSnapshot) -> some View {
-        HStack(spacing: 3) {
-            Rectangle()
-                .fill(IslandTheme.openCode)
-                .frame(width: 2, height: 36)
-
+        HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 3) {
                     SourceBadge(source: .opencode)
-                    Text("近1h")
+                    Text("用量")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(IslandTheme.openCode.opacity(0.8))
                 }
                 Text(ResetFormatting.tokens(oc.hourSummary.totalTokens))
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(IslandTheme.openCode)
                     .monospacedDigit()
                     .islandReadable()
             }
+            .padding(.trailing, 2)
 
-            VStack(alignment: .trailing, spacing: 1) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(ResetFormatting.usd(oc.hourSummary.estimatedUSD, partial: oc.hourSummary.costPartial))
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
                     .foregroundStyle(IslandTheme.openCode)
+                    .lineLimit(1)
                     .islandReadable()
-                if oc.tasks.count > 0 {
-                    Text("\(oc.tasks.count) 运行中")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(IslandTheme.openCode.opacity(0.7))
-                }
+                Text("\(oc.tasks.count) 运行中")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(IslandTheme.openCode.opacity(0.7))
+                    .lineLimit(1)
+                    .islandReadable()
             }
-            .padding(.leading, 2)
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .background(IslandTheme.openCode.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func separator(_ color: Color) -> some View {
@@ -147,9 +142,10 @@ struct ExpandedIslandView: View {
                 points: snap.combinedMinuteUsage,
                 summary: codex?.hourSummary ?? .empty,
                 codexPoints: codex?.minuteUsage,
-                opencodePoints: opencode?.minuteUsage
+                opencodePoints: opencode?.minuteUsage,
+                opencodeSummary: opencode?.hourSummary
             )
-            .frame(height: 100)
+            .frame(height: 76)
 
             tasksSection(snap: snap)
         }
