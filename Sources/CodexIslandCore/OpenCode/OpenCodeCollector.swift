@@ -67,6 +67,13 @@ public final class OpenCodeCollector: @unchecked Sendable {
 
         if events.isEmpty {
             rebuildFull24h(now: now)
+        } else {
+            // Safety: if events are older than 1h (e.g. after long idle, restart, or stale data),
+            // force full rebuild to ensure last 1h window is populated.
+            let oneHourAgo = now.addingTimeInterval(-3600.0)
+            if events.first?.timestamp ?? now < oneHourAgo {
+                rebuildFull24h(now: now)
+            }
         }
 
         pruneEvents(now: now)
