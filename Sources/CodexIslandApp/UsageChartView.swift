@@ -17,6 +17,16 @@ enum ChartFilter: String, CaseIterable {
         }
     }
 
+    /// Compact chip text for the crowded chart toolbar.
+    var chipLabel: String {
+        switch self {
+        case .all: "全"
+        case .codex: "C"
+        case .opencode: "O"
+        case .grok: "G"
+        }
+    }
+
     var source: UsageSource? {
         switch self {
         case .all: nil
@@ -43,6 +53,13 @@ enum TrendPeriod: String, CaseIterable {
         switch self {
         case .lastHour: "近1h"
         case .last24Hours: "近24h"
+        }
+    }
+
+    var chipLabel: String {
+        switch self {
+        case .lastHour: "1h"
+        case .last24Hours: "24h"
         }
     }
 }
@@ -163,50 +180,84 @@ struct UsageChartView: View {
     }
 
     private var chartHeader: some View {
-        HStack(spacing: 5) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    Text("\(period.label) \(ResetFormatting.tokens(activeMetrics.totalTokens))")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(headerColor)
-                        .monospacedDigit()
-                    sourceLegend
-                }
-                HStack(spacing: 3) {
-                    Text(
-                        "调用 \(requestCountLabel) · 命中 \(ResetFormatting.hitRate(activeMetrics.cacheHitRate))"
-                    )
-                    if !unavailableVisibleSources.isEmpty {
-                        Text("· 保留上次结果")
-                            .foregroundStyle(IslandTheme.warning)
-                    }
-                }
-                .font(.system(size: 7, weight: .semibold, design: .rounded))
-                .foregroundStyle(headerColor.opacity(0.7))
-                .monospacedDigit()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(period.label) \(ResetFormatting.tokens(activeMetrics.totalTokens))")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(headerColor)
+                    .monospacedDigit()
+                sourceLegend
+                Spacer(minLength: 0)
             }
 
-            Spacer(minLength: 4)
-
-            Picker("周期", selection: $period) {
-                ForEach(TrendPeriod.allCases, id: \.self) {
-                    Text($0.label).tag($0)
+            HStack(spacing: 3) {
+                Text(
+                    "调用 \(requestCountLabel) · 命中 \(ResetFormatting.hitRate(activeMetrics.cacheHitRate))"
+                )
+                if !unavailableVisibleSources.isEmpty {
+                    Text("· 保留上次结果")
+                        .foregroundStyle(IslandTheme.warning)
                 }
+                Spacer(minLength: 4)
+                periodChips
+                sourceChips
             }
-            .pickerStyle(.segmented)
-            .frame(width: 92)
-            .scaleEffect(0.82)
-
-            Picker("来源", selection: $sourceFilter) {
-                ForEach(availableFilters, id: \.self) {
-                    Text($0.label).tag($0)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 142)
-            .scaleEffect(0.82)
+            .font(.system(size: 7, weight: .semibold, design: .rounded))
+            .foregroundStyle(headerColor.opacity(0.7))
+            .monospacedDigit()
         }
-        .frame(height: 28)
+    }
+
+    private var periodChips: some View {
+        HStack(spacing: 2) {
+            ForEach(TrendPeriod.allCases, id: \.self) { item in
+                chipButton(
+                    title: item.chipLabel,
+                    selected: period == item,
+                    tint: IslandTheme.goldBright
+                ) {
+                    period = item
+                }
+            }
+        }
+    }
+
+    private var sourceChips: some View {
+        HStack(spacing: 2) {
+            ForEach(availableFilters, id: \.self) { item in
+                chipButton(
+                    title: item.chipLabel,
+                    selected: sourceFilter == item,
+                    tint: item.source.map(color(for:)) ?? IslandTheme.goldBright
+                ) {
+                    sourceFilter = item
+                }
+            }
+        }
+    }
+
+    private func chipButton(
+        title: String,
+        selected: Bool,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 8, weight: .bold, design: .rounded))
+                .foregroundStyle(selected ? Color.black : tint.opacity(0.9))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(
+                    selected ? tint.opacity(0.95) : tint.opacity(0.14),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(tint.opacity(selected ? 0.0 : 0.28), lineWidth: 0.5)
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private var chart: some View {

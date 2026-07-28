@@ -12,7 +12,7 @@ final class NotchController {
 
     /// Fallback until SwiftUI reports intrinsic compact size.
     private var compactIntrinsic = CGSize(width: 480, height: 92)
-    private let expandedSize = CGSize(width: 480, height: 448)
+    private let expandedSize = CGSize(width: 480, height: 462)
     private let compactPadding = CGSize(width: 0, height: 2)
 
     init(store: IslandStore) {

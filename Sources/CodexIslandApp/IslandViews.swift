@@ -46,16 +46,16 @@ struct UsageOverviewView: View {
 
             Rectangle()
                 .fill(IslandTheme.gold.opacity(0.22))
-                .frame(width: 1, height: 66)
+                .frame(width: 1, height: 88)
 
             ZStack(alignment: .topTrailing) {
                 PetView(state: pet)
-                    .frame(width: 64, height: 64)
+                    .frame(width: 86, height: 86)
                 if snapshot.runningCount > 0 {
                     Text("\(snapshot.runningCount)")
-                        .font(.system(size: 8, weight: .black, design: .rounded))
+                        .font(.system(size: 9, weight: .black, design: .rounded))
                         .foregroundStyle(.black)
-                        .frame(minWidth: 16, minHeight: 16)
+                        .frame(minWidth: 18, minHeight: 18)
                         .background(IslandTheme.goldBright, in: Circle())
                 }
             }
@@ -63,7 +63,7 @@ struct UsageOverviewView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .frame(width: 468)
-        .frame(minHeight: 98)
+        .frame(minHeight: 112)
         .background(
             IslandTheme.card.opacity(0.72),
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
