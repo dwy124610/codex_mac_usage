@@ -242,7 +242,7 @@ struct ExpandedIslandView: View {
             UsageOverviewView(store: store)
 
             UsageChartView(sources: store.snapshot.sources)
-                .frame(height: 182)
+                .frame(height: 210)
                 .clipped()
 
             ExpandedTasksView(snapshot: store.snapshot)

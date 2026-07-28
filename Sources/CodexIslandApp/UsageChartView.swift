@@ -301,7 +301,7 @@ struct UsageChartView: View {
                     y: .value("标注 Token", annotation.point.metrics.totalTokens)
                 )
                 .foregroundStyle(color(for: annotation.source))
-                .symbolSize(18)
+                .symbolSize(20)
                 .annotation(
                     position: index.isMultiple(of: 2) ? .top : .bottom,
                     alignment: .center,
@@ -354,11 +354,11 @@ struct UsageChartView: View {
             )
             .foregroundStyle(color(for: annotation.source).opacity(0.86))
         }
-        .font(.system(size: 6.5, weight: .bold, design: .rounded))
+        .font(.system(size: 8, weight: .bold, design: .rounded))
         .monospacedDigit()
         .foregroundStyle(Color.white.opacity(0.94))
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
         .background(Color.black.opacity(0.82), in: Capsule())
         .overlay(
             Capsule()
