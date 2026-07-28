@@ -4,7 +4,44 @@ public enum OpenCodePaths {
     public static let cliTimeout: TimeInterval = 3
     public static let maxStdoutBytes = 64_1024
 
+    private static func migrateRemoteDBIfNeeded() -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let remoteNew = home.appendingPathComponent(".local/share/opencode/opencode.db.new")
+        if !FileManager.default.isReadableFile(atPath: remoteNew.path) {
+            return false
+        }
+        do {
+            let localDB = home.appendingPathComponent(".local/share/opencode/opencode.db")
+            try FileManager.default.copyItem(at: remoteNew, to: localDB)
+            // Copy WAL/shm for consistency (handles both .db-shm.new and .db.new-shm variants)
+            let candidates = [
+                (".local/share/opencode/opencode.db-shm.new", ".local/share/opencode/opencode.db-shm"),
+                (".local/share/opencode/opencode.db-wal.new", ".local/share/opencode/opencode.db-wal"),
+                (".local/share/opencode/opencode.db.new-shm", ".local/share/opencode/opencode.db-shm"),
+                (".local/share/opencode/opencode.db.new-wal", ".local/share/opencode/opencode.db-wal"),
+            ]
+            for (newRel, localRel) in candidates {
+                let newPath = home.appendingPathComponent(newRel)
+                let localPath = home.appendingPathComponent(localRel)
+                if FileManager.default.isReadableFile(atPath: newPath.path) {
+                    try FileManager.default.copyItem(at: newPath, to: localPath)
+                }
+            }
+            try? FileManager.default.removeItem(at: remoteNew)
+            for (newRel, _) in candidates {
+                let newPath = home.appendingPathComponent(newRel)
+                try? FileManager.default.removeItem(at: newPath)
+            }
+            print("✅ Opencode remote DB migrated from .db.new* to main DB")
+            return true
+        } catch {
+            print("⚠️ Remote DB migration failed: \(error)")
+            return false
+        }
+    }
+
     public static func discover(userDefined path: String? = nil) -> URL? {
+        _ = migrateRemoteDBIfNeeded()
         if let path, !path.isEmpty {
             let url = URL(fileURLWithPath: path)
             if FileManager.default.isReadableFile(atPath: url.path) {
@@ -55,8 +92,10 @@ public enum OpenCodePaths {
 
     static func defaultPath() -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser
+        let localDB = home.appendingPathComponent(".local/share/opencode/opencode.db")
+
         let candidates = [
-            home.appendingPathComponent(".local/share/opencode/opencode.db"),
+            localDB,
             home.appendingPathComponent(".local/share/opencode/opencode-v2.db"),
         ]
         for url in candidates {
