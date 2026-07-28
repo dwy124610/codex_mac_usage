@@ -32,42 +32,38 @@ struct UsageOverviewView: View {
             allSourcesUnavailable: allUnavailable
         )
 
-        VStack(spacing: 5) {
-            weeklyResetBanner
-
-            HStack(spacing: 8) {
-                VStack(spacing: 3) {
-                    overviewHeader
-                    ForEach(sources, id: \.self) { source in
-                        sourceRow(
-                            source: source,
-                            snapshot: snapshot.sources[source]
-                        )
-                    }
+        HStack(spacing: 8) {
+            VStack(spacing: 3) {
+                overviewHeader
+                ForEach(sources, id: \.self) { source in
+                    sourceRow(
+                        source: source,
+                        snapshot: snapshot.sources[source]
+                    )
                 }
-                .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity)
 
-                Rectangle()
-                    .fill(IslandTheme.gold.opacity(0.22))
-                    .frame(width: 1, height: 88)
+            Rectangle()
+                .fill(IslandTheme.gold.opacity(0.22))
+                .frame(width: 1, height: 96)
 
-                ZStack(alignment: .topTrailing) {
-                    PetView(state: pet)
-                        .frame(width: 86, height: 86)
-                    if snapshot.runningCount > 0 {
-                        Text("\(snapshot.runningCount)")
-                            .font(.system(size: 9, weight: .black, design: .rounded))
-                            .foregroundStyle(.black)
-                            .frame(minWidth: 18, minHeight: 18)
-                            .background(IslandTheme.goldBright, in: Circle())
-                    }
+            ZStack(alignment: .topTrailing) {
+                PetView(state: pet)
+                    .frame(width: 90, height: 90)
+                if snapshot.runningCount > 0 {
+                    Text("\(snapshot.runningCount)")
+                        .font(.system(size: 9, weight: .black, design: .rounded))
+                        .foregroundStyle(.black)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(IslandTheme.goldBright, in: Circle())
                 }
             }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .frame(width: 468)
-        .frame(minHeight: 134)
+        .frame(minHeight: 118)
         .background(
             IslandTheme.card.opacity(0.72),
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -85,53 +81,15 @@ struct UsageOverviewView: View {
         return sources
     }
 
-    private var weeklyResetBanner: some View {
-        let reset = earliestWeeklyReset
-        return HStack(spacing: 6) {
-            Text("周重置")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(IslandTheme.muted.opacity(0.78))
-            Text(reset.map { ResetFormatting.countdownDHM($0, now: store.now) } ?? "—")
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(IslandTheme.goldBright)
-                .monospacedDigit()
-                .islandReadable()
-            if let reset {
-                Text(ResetFormatting.resetDateLabel(reset))
-                    .font(.system(size: 8, weight: .medium, design: .rounded))
-                    .foregroundStyle(IslandTheme.muted.opacity(0.55))
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-    }
-
-    /// Soonest upcoming weekly reset among enabled sources with healthy quota.
-    private var earliestWeeklyReset: Date? {
-        let snapshot = store.snapshot
-        let now = store.now
-        return overviewSources.compactMap { source -> Date? in
-            guard
-                let snap = snapshot.sources[source],
-                snap.health.first(where: { $0.collector == .quota })?.status == .ok,
-                let resetsAt = snap.quota?.resetsAt(for: .weekly),
-                resetsAt > now
-            else { return nil }
-            return resetsAt
-        }
-        .min()
-    }
-
     private var overviewHeader: some View {
         HStack(spacing: 4) {
             Text("来源")
                 .frame(width: 28, alignment: .leading)
-            header("近1h", width: 74)
-            header("今日", width: 74)
-            header("近24h", width: 74)
-            header("周", width: 42)
-            header("任务", width: 34)
+            header("近1h", width: 68)
+            header("今日", width: 68)
+            header("近24h", width: 68)
+            header("周重置", width: 64)
+            header("任务", width: 30)
         }
         .font(.system(size: 8, weight: .semibold))
         .foregroundStyle(IslandTheme.muted.opacity(0.66))
@@ -149,9 +107,10 @@ struct UsageOverviewView: View {
         let available = usageAvailable(snapshot)
         let statistics = snapshot?.usageStatistics ?? .empty
         let color = sourceColor(source)
-        let weekly = quotaAvailable(snapshot)
-            ? snapshot?.quota?.window(for: .weekly)?.usedPercent
-            : nil
+        let quotaOK = quotaAvailable(snapshot)
+        let weeklyWindow = quotaOK ? snapshot?.quota?.window(for: .weekly) : nil
+        let weeklyPercent = weeklyWindow?.usedPercent
+        let weeklyReset = weeklyWindow?.resetsAt.flatMap { $0 > store.now ? $0 : nil }
 
         return HStack(spacing: 4) {
             ZStack(alignment: .topTrailing) {
@@ -181,17 +140,17 @@ struct UsageOverviewView: View {
                 color: color
             )
 
-            Text(weekly.map { String(format: "%.0f%%", $0) } ?? "—")
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .foregroundStyle(color.opacity(0.9))
-                .monospacedDigit()
-                .frame(width: 42)
+            weekCell(
+                percent: weeklyPercent,
+                resetsAt: weeklyReset,
+                color: color
+            )
 
             Text(snapshot.map { "\($0.tasks.count)" } ?? "—")
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundStyle(color.opacity(0.9))
                 .monospacedDigit()
-                .frame(width: 34)
+                .frame(width: 30)
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
@@ -227,7 +186,31 @@ struct UsageOverviewView: View {
             .monospacedDigit()
             .lineLimit(1)
         }
-        .frame(width: 74)
+        .frame(width: 68)
+        .islandReadable()
+    }
+
+    private func weekCell(
+        percent: Double?,
+        resetsAt: Date?,
+        color: Color
+    ) -> some View {
+        VStack(spacing: 0) {
+            Text(percent.map { String(format: "%.0f%%", $0) } ?? "—")
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(color.opacity(0.95))
+                .monospacedDigit()
+                .lineLimit(1)
+            Text(
+                resetsAt.map { ResetFormatting.countdownCompact($0, now: store.now) } ?? "—"
+            )
+            .font(.system(size: 7, weight: .semibold, design: .rounded))
+            .foregroundStyle(color.opacity(0.68))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+        }
+        .frame(width: 64)
         .islandReadable()
     }
 

@@ -359,6 +359,10 @@ struct CodexIslandSmoke {
             "weekly reset countdown DHM"
         )
         n += check(
+            ResetFormatting.countdownCompact(resetAt, now: now) == "2天1时",
+            "weekly reset countdown compact"
+        )
+        n += check(
             PetResolver.resolve(
                 running: 0,
                 calibrating: true,

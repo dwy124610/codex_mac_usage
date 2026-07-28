@@ -47,7 +47,22 @@ public enum ResetFormatting {
         return "\(minutes) 分 \(secs) 秒"
     }
 
-    /// Countdown as 天/小时/分 for the shared overview banner.
+    /// Compact per-source countdown for overview week cells.
+    public static func countdownCompact(_ resetsAt: Date, now: Date = Date()) -> String {
+        let seconds = max(0, Int(resetsAt.timeIntervalSince(now)))
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3600
+        let minutes = (seconds % 3600) / 60
+        if days > 0 {
+            return "\(days)天\(hours)时"
+        }
+        if hours > 0 {
+            return "\(hours)时\(minutes)分"
+        }
+        return "\(minutes)分"
+    }
+
+    /// Countdown as 天/小时/分 for longer banners.
     public static func countdownDHM(_ resetsAt: Date, now: Date = Date()) -> String {
         let seconds = max(0, Int(resetsAt.timeIntervalSince(now)))
         let days = seconds / 86_400
