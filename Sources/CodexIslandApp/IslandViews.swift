@@ -32,38 +32,42 @@ struct UsageOverviewView: View {
             allSourcesUnavailable: allUnavailable
         )
 
-        HStack(spacing: 8) {
-            VStack(spacing: 3) {
-                overviewHeader
-                ForEach(sources, id: \.self) { source in
-                    sourceRow(
-                        source: source,
-                        snapshot: snapshot.sources[source]
-                    )
+        VStack(spacing: 5) {
+            weeklyResetBanner
+
+            HStack(spacing: 8) {
+                VStack(spacing: 3) {
+                    overviewHeader
+                    ForEach(sources, id: \.self) { source in
+                        sourceRow(
+                            source: source,
+                            snapshot: snapshot.sources[source]
+                        )
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity)
 
-            Rectangle()
-                .fill(IslandTheme.gold.opacity(0.22))
-                .frame(width: 1, height: 88)
+                Rectangle()
+                    .fill(IslandTheme.gold.opacity(0.22))
+                    .frame(width: 1, height: 88)
 
-            ZStack(alignment: .topTrailing) {
-                PetView(state: pet)
-                    .frame(width: 86, height: 86)
-                if snapshot.runningCount > 0 {
-                    Text("\(snapshot.runningCount)")
-                        .font(.system(size: 9, weight: .black, design: .rounded))
-                        .foregroundStyle(.black)
-                        .frame(minWidth: 18, minHeight: 18)
-                        .background(IslandTheme.goldBright, in: Circle())
+                ZStack(alignment: .topTrailing) {
+                    PetView(state: pet)
+                        .frame(width: 86, height: 86)
+                    if snapshot.runningCount > 0 {
+                        Text("\(snapshot.runningCount)")
+                            .font(.system(size: 9, weight: .black, design: .rounded))
+                            .foregroundStyle(.black)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(IslandTheme.goldBright, in: Circle())
+                    }
                 }
             }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .frame(width: 468)
-        .frame(minHeight: 112)
+        .frame(minHeight: 134)
         .background(
             IslandTheme.card.opacity(0.72),
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -79,6 +83,44 @@ struct UsageOverviewView: View {
         if store.openCodeEnabled { sources.append(.opencode) }
         if store.grokEnabled { sources.append(.grok) }
         return sources
+    }
+
+    private var weeklyResetBanner: some View {
+        let reset = earliestWeeklyReset
+        return HStack(spacing: 6) {
+            Text("周重置")
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .foregroundStyle(IslandTheme.muted.opacity(0.78))
+            Text(reset.map { ResetFormatting.countdownDHM($0, now: store.now) } ?? "—")
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundStyle(IslandTheme.goldBright)
+                .monospacedDigit()
+                .islandReadable()
+            if let reset {
+                Text(ResetFormatting.resetDateLabel(reset))
+                    .font(.system(size: 8, weight: .medium, design: .rounded))
+                    .foregroundStyle(IslandTheme.muted.opacity(0.55))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+    }
+
+    /// Soonest upcoming weekly reset among enabled sources with healthy quota.
+    private var earliestWeeklyReset: Date? {
+        let snapshot = store.snapshot
+        let now = store.now
+        return overviewSources.compactMap { source -> Date? in
+            guard
+                let snap = snapshot.sources[source],
+                snap.health.first(where: { $0.collector == .quota })?.status == .ok,
+                let resetsAt = snap.quota?.resetsAt(for: .weekly),
+                resetsAt > now
+            else { return nil }
+            return resetsAt
+        }
+        .min()
     }
 
     private var overviewHeader: some View {

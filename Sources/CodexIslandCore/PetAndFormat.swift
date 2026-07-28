@@ -47,6 +47,21 @@ public enum ResetFormatting {
         return "\(minutes) 分 \(secs) 秒"
     }
 
+    /// Countdown as 天/小时/分 for the shared overview banner.
+    public static func countdownDHM(_ resetsAt: Date, now: Date = Date()) -> String {
+        let seconds = max(0, Int(resetsAt.timeIntervalSince(now)))
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3600
+        let minutes = (seconds % 3600) / 60
+        if days > 0 {
+            return "\(days)天 \(hours)小时 \(minutes)分"
+        }
+        if hours > 0 {
+            return "\(hours)小时 \(minutes)分"
+        }
+        return "\(minutes)分"
+    }
+
     /// Shorter countdown for the compact island (larger type, less width).
     public static func verboseShort(_ resetsAt: Date, now: Date = Date()) -> String {
         let seconds = max(0, Int(resetsAt.timeIntervalSince(now)))

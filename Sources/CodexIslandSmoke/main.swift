@@ -352,6 +352,12 @@ struct CodexIslandSmoke {
             ResetFormatting.hitRate(nil) == "—",
             "unavailable cache hit rate"
         )
+        let resetAt = ISO8601Parsing.date(from: "2026-07-30T12:00:00Z")!
+        let now = ISO8601Parsing.date(from: "2026-07-28T10:30:00Z")!
+        n += check(
+            ResetFormatting.countdownDHM(resetAt, now: now) == "2天 1小时 30分",
+            "weekly reset countdown DHM"
+        )
         n += check(
             PetResolver.resolve(
                 running: 0,
