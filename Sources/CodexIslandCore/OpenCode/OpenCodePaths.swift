@@ -12,6 +12,8 @@ public enum OpenCodePaths {
         }
         do {
             let localDB = home.appendingPathComponent(".local/share/opencode/opencode.db")
+            // Replace existing DB with remote copy (archive old if needed)
+            try? FileManager.default.removeItem(at: localDB)
             try FileManager.default.copyItem(at: remoteNew, to: localDB)
             // Copy WAL/shm for consistency (handles both .db-shm.new and .db.new-shm variants)
             let candidates = [
