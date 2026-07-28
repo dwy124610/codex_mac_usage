@@ -222,7 +222,7 @@ struct UsageOverviewView: View {
     }
 
     private func quotaAvailable(_ snapshot: SourceSnapshot?) -> Bool {
-        snapshot?.quota?.windows.isEmpty == false
+        true  // always show last known quota (via retainingSuccessfulData on stale)
     }
 
     private func sourceColor(_ source: UsageSource) -> Color {
