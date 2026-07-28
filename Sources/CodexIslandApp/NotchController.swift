@@ -11,9 +11,9 @@ final class NotchController {
     private var trackingTimer: Timer?
 
     /// Fallback until SwiftUI reports intrinsic compact size.
-    private var compactIntrinsic = CGSize(width: 320, height: 72)
-    private let expandedSize = CGSize(width: 400, height: 360)
-    private let compactPadding = CGSize(width: 2, height: 2)
+    private var compactIntrinsic = CGSize(width: 480, height: 92)
+    private let expandedSize = CGSize(width: 480, height: 408)
+    private let compactPadding = CGSize(width: 0, height: 2)
 
     init(store: IslandStore) {
         self.store = store

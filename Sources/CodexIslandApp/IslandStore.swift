@@ -99,7 +99,7 @@ final class IslandStore: ObservableObject {
             guard let self else { return }
             let startedAt = Date()
             let snap = await self.coordinator.collect(now: startedAt)
-            self.snapshot = snap
+            self.snapshot = snap.retainingSuccessfulData(from: self.snapshot)
             self.now = Date()
             self.isCalibrating = false
             if calibrating {

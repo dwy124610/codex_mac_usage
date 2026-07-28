@@ -1,5 +1,186 @@
 import Foundation
 
+public struct UsageMetrics: Equatable, Sendable {
+    public var freshInputTokens: Int64
+    public var cacheReadTokens: Int64
+    public var cacheWriteTokens: Int64
+    public var outputTokens: Int64
+    public var reasoningTokens: Int64
+    public var requestCount: Int
+    public var requestCountKnown: Bool
+    public var estimatedUSD: Double
+    public var costPartial: Bool
+
+    public var totalTokens: Int64 {
+        freshInputTokens
+            + cacheReadTokens
+            + cacheWriteTokens
+            + outputTokens
+            + reasoningTokens
+    }
+
+    public var cacheHitRate: Double? {
+        let input = freshInputTokens + cacheReadTokens + cacheWriteTokens
+        guard input > 0 else { return nil }
+        return Double(cacheReadTokens) / Double(input)
+    }
+
+    public init(
+        freshInputTokens: Int64 = 0,
+        cacheReadTokens: Int64 = 0,
+        cacheWriteTokens: Int64 = 0,
+        outputTokens: Int64 = 0,
+        reasoningTokens: Int64 = 0,
+        requestCount: Int = 0,
+        requestCountKnown: Bool = true,
+        estimatedUSD: Double = 0,
+        costPartial: Bool = false
+    ) {
+        self.freshInputTokens = freshInputTokens
+        self.cacheReadTokens = cacheReadTokens
+        self.cacheWriteTokens = cacheWriteTokens
+        self.outputTokens = outputTokens
+        self.reasoningTokens = reasoningTokens
+        self.requestCount = requestCount
+        self.requestCountKnown = requestCountKnown
+        self.estimatedUSD = estimatedUSD
+        self.costPartial = costPartial
+    }
+
+    public static func + (lhs: UsageMetrics, rhs: UsageMetrics) -> UsageMetrics {
+        UsageMetrics(
+            freshInputTokens: lhs.freshInputTokens + rhs.freshInputTokens,
+            cacheReadTokens: lhs.cacheReadTokens + rhs.cacheReadTokens,
+            cacheWriteTokens: lhs.cacheWriteTokens + rhs.cacheWriteTokens,
+            outputTokens: lhs.outputTokens + rhs.outputTokens,
+            reasoningTokens: lhs.reasoningTokens + rhs.reasoningTokens,
+            requestCount: lhs.requestCount + rhs.requestCount,
+            requestCountKnown: lhs.requestCountKnown && rhs.requestCountKnown,
+            estimatedUSD: lhs.estimatedUSD + rhs.estimatedUSD,
+            costPartial: lhs.costPartial || rhs.costPartial
+        )
+    }
+}
+
+public struct UsageTrendPoint: Equatable, Identifiable, Sendable {
+    public var bucketStart: Date
+    public var metrics: UsageMetrics
+
+    public var id: Date { bucketStart }
+
+    public init(bucketStart: Date, metrics: UsageMetrics = UsageMetrics()) {
+        self.bucketStart = bucketStart
+        self.metrics = metrics
+    }
+}
+
+public struct UsageTrendAnnotation: Equatable, Identifiable, Sendable {
+    public var source: UsageSource
+    public var point: UsageTrendPoint
+
+    public var id: String {
+        "\(source.rawValue)-\(point.bucketStart.timeIntervalSince1970)"
+    }
+
+    public init(source: UsageSource, point: UsageTrendPoint) {
+        self.source = source
+        self.point = point
+    }
+}
+
+public enum UsageTrendAnnotationPicker {
+    public static func pick(
+        series: [UsageSource: [UsageTrendPoint]],
+        limit: Int,
+        minimumTimeSeparation: TimeInterval
+    ) -> [UsageTrendAnnotation] {
+        guard limit > 0 else { return [] }
+
+        let ranked = series
+            .flatMap { source, points in
+                points
+                    .filter { $0.metrics.totalTokens > 0 }
+                    .map { UsageTrendAnnotation(source: source, point: $0) }
+            }
+            .sorted {
+                if $0.point.metrics.totalTokens != $1.point.metrics.totalTokens {
+                    return $0.point.metrics.totalTokens > $1.point.metrics.totalTokens
+                }
+                if $0.point.bucketStart != $1.point.bucketStart {
+                    return $0.point.bucketStart < $1.point.bucketStart
+                }
+                return $0.source.rawValue < $1.source.rawValue
+            }
+
+        var selected: [UsageTrendAnnotation] = []
+        for candidate in ranked {
+            let isSeparated = selected.allSatisfy {
+                abs(
+                    candidate.point.bucketStart.timeIntervalSince(
+                        $0.point.bucketStart
+                    )
+                ) >= minimumTimeSeparation
+            }
+            guard isSeparated else { continue }
+            selected.append(candidate)
+            if selected.count == limit { break }
+        }
+        return selected.sorted {
+            if $0.point.bucketStart != $1.point.bucketStart {
+                return $0.point.bucketStart < $1.point.bucketStart
+            }
+            return $0.source.rawValue < $1.source.rawValue
+        }
+    }
+}
+
+public struct SourceUsageStatistics: Equatable, Sendable {
+    public var today: UsageMetrics
+    public var lastHour: UsageMetrics
+    public var last24Hours: UsageMetrics
+    public var lastHourTrend: [UsageTrendPoint]
+    public var last24HoursTrend: [UsageTrendPoint]
+
+    public init(
+        today: UsageMetrics = UsageMetrics(),
+        lastHour: UsageMetrics = UsageMetrics(),
+        last24Hours: UsageMetrics = UsageMetrics(),
+        lastHourTrend: [UsageTrendPoint] = [],
+        last24HoursTrend: [UsageTrendPoint] = []
+    ) {
+        self.today = today
+        self.lastHour = lastHour
+        self.last24Hours = last24Hours
+        self.lastHourTrend = lastHourTrend
+        self.last24HoursTrend = last24HoursTrend
+    }
+
+    public static let empty = SourceUsageStatistics()
+
+    public static func merge(_ values: [SourceUsageStatistics]) -> SourceUsageStatistics {
+        SourceUsageStatistics(
+            today: values.reduce(UsageMetrics()) { $0 + $1.today },
+            lastHour: values.reduce(UsageMetrics()) { $0 + $1.lastHour },
+            last24Hours: values.reduce(UsageMetrics()) { $0 + $1.last24Hours },
+            lastHourTrend: mergeTrends(values.map(\.lastHourTrend)),
+            last24HoursTrend: mergeTrends(values.map(\.last24HoursTrend))
+        )
+    }
+
+    private static func mergeTrends(
+        _ series: [[UsageTrendPoint]]
+    ) -> [UsageTrendPoint] {
+        var byStart: [Date: UsageMetrics] = [:]
+        for point in series.flatMap({ $0 }) {
+            byStart[point.bucketStart, default: UsageMetrics()] =
+                byStart[point.bucketStart, default: UsageMetrics()] + point.metrics
+        }
+        return byStart.keys.sorted().map {
+            UsageTrendPoint(bucketStart: $0, metrics: byStart[$0] ?? UsageMetrics())
+        }
+    }
+}
+
 public struct TokenBreakdown: Equatable, Sendable {
     public var input: Int64
     public var output: Int64
@@ -29,8 +210,21 @@ public struct UsageEvent: Equatable, Sendable, Identifiable {
     public var modelID: String
     public var tokens: TokenBreakdown
     public var costUSD: Double?
+    public var requestCountContribution: Int
+    public var requestCountKnown: Bool
 
-    public init(id: String, source: UsageSource, sessionID: String, timestamp: Date, providerID: String, modelID: String, tokens: TokenBreakdown, costUSD: Double? = nil) {
+    public init(
+        id: String,
+        source: UsageSource,
+        sessionID: String,
+        timestamp: Date,
+        providerID: String,
+        modelID: String,
+        tokens: TokenBreakdown,
+        costUSD: Double? = nil,
+        requestCountContribution: Int = 1,
+        requestCountKnown: Bool = true
+    ) {
         self.id = id
         self.source = source
         self.sessionID = sessionID
@@ -39,6 +233,8 @@ public struct UsageEvent: Equatable, Sendable, Identifiable {
         self.modelID = modelID
         self.tokens = tokens
         self.costUSD = costUSD
+        self.requestCountContribution = requestCountContribution
+        self.requestCountKnown = requestCountKnown
     }
 }
 
@@ -54,6 +250,7 @@ public struct SourceSnapshot: Equatable, Sendable {
     public var rollingUsage: RollingUsage
     public var minuteUsage: [MinuteUsagePoint]
     public var hourSummary: HourUsageSummary
+    public var usageStatistics: SourceUsageStatistics
     public var tasks: [IslandTask]
     public var health: [CollectorHealth]
 
@@ -63,6 +260,7 @@ public struct SourceSnapshot: Equatable, Sendable {
         rollingUsage: RollingUsage,
         minuteUsage: [MinuteUsagePoint] = [],
         hourSummary: HourUsageSummary = .empty,
+        usageStatistics: SourceUsageStatistics = .empty,
         tasks: [IslandTask] = [],
         health: [CollectorHealth] = []
     ) {
@@ -71,6 +269,7 @@ public struct SourceSnapshot: Equatable, Sendable {
         self.rollingUsage = rollingUsage
         self.minuteUsage = minuteUsage
         self.hourSummary = hourSummary
+        self.usageStatistics = usageStatistics
         self.tasks = tasks
         self.health = health
     }
@@ -114,6 +313,10 @@ public struct UnifiedSnapshot: Equatable, Sendable {
             costPartial: sources.values.contains { $0.hourSummary.costPartial },
             modelShares: []
         )
+    }
+
+    public var combinedUsageStatistics: SourceUsageStatistics {
+        SourceUsageStatistics.merge(sources.values.map(\.usageStatistics))
     }
 
     public var chartSeries: [UsageChartSeries] {
@@ -201,6 +404,43 @@ public struct UnifiedSnapshot: Equatable, Sendable {
             combinedUsage: combinedUsage,
             combinedMinuteUsage: combinedMinute,
             allTasks: allTasks
+        )
+    }
+
+    public func retainingSuccessfulData(
+        from previous: UnifiedSnapshot
+    ) -> UnifiedSnapshot {
+        var retainedSources = sources
+        for (source, current) in sources {
+            guard let old = previous.sources[source] else { continue }
+            var retained = current
+
+            if current.health.contains(where: {
+                $0.collector == .tokens && $0.status == .error
+            }) {
+                retained.rollingUsage = old.rollingUsage
+                retained.minuteUsage = old.minuteUsage
+                retained.hourSummary = old.hourSummary
+                retained.usageStatistics = old.usageStatistics
+            }
+            if current.health.contains(where: {
+                $0.collector == .quota && $0.status == .error
+            }) {
+                retained.quota = old.quota
+            }
+            if current.health.contains(where: {
+                $0.collector == .tasks && $0.status == .error
+            }) {
+                retained.tasks = old.tasks
+            }
+            retainedSources[source] = retained
+        }
+
+        guard let codex = retainedSources[.codex] else { return self }
+        return UnifiedSnapshot.merge(
+            codex: codex,
+            opencode: retainedSources[.opencode],
+            now: observedAt
         )
     }
 

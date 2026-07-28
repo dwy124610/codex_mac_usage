@@ -8,6 +8,8 @@ struct CodexIslandSmoke {
         failures += runQuotaTests()
         failures += runOpenCodeQuotaTests()
         failures += runTokenTests()
+        failures += runUsageStatisticsTests()
+        failures += runPresentationModelTests()
         failures += runTokenIndexTests()
         failures += runTaskTests()
         failures += runUnifiedSnapshotTests()
@@ -234,6 +236,153 @@ struct CodexIslandSmoke {
         return n
     }
 
+    static func runUsageStatisticsTests() -> Int {
+        var n = 0
+        let metrics = UsageMetrics(
+            freshInputTokens: 10,
+            cacheReadTokens: 80,
+            cacheWriteTokens: 10,
+            outputTokens: 15,
+            reasoningTokens: 5,
+            requestCount: 1,
+            estimatedUSD: 0.25,
+            costPartial: false
+        )
+        n += check(metrics.totalTokens == 120, "canonical token buckets sum to total")
+        n += check(
+            abs((metrics.cacheHitRate ?? 0) - 0.8) < 0.000_001,
+            "cache hit rate uses all input buckets"
+        )
+        n += check(
+            UsageMetrics().cacheHitRate == nil,
+            "zero-input cache hit rate is unavailable"
+        )
+        n += check(
+            !(UsageMetrics(requestCountKnown: false).requestCountKnown),
+            "unknown request counts stay explicitly unavailable"
+        )
+
+        let now = ISO8601Parsing.date(from: "2026-07-28T02:00:00Z")!
+        let collector = TokensCollector()
+        let jsonl = """
+        {"timestamp":"2026-07-27T03:00:00Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","last_token_usage":{"input_tokens":100,"cached_input_tokens":80,"cache_write_input_tokens":10,"output_tokens":20,"total_tokens":120},"total_token_usage":{"input_tokens":100,"cached_input_tokens":80,"cache_write_input_tokens":10,"output_tokens":20,"total_tokens":120}}}
+        {"timestamp":"2026-07-28T01:30:00Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","last_token_usage":{"input_tokens":50,"cached_input_tokens":30,"cache_write_input_tokens":5,"output_tokens":10,"total_tokens":60},"total_token_usage":{"input_tokens":50,"cached_input_tokens":30,"cache_write_input_tokens":5,"output_tokens":10,"total_tokens":60}}}
+        """
+        do {
+            try collector.ingestJSONL(data: Data(jsonl.utf8), path: "statistics.jsonl", now: now)
+        } catch {
+            return check(false, "usage statistics ingest \(error)")
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let statistics = collector.statistics(now: now, calendar: calendar)
+        n += check(statistics.today.totalTokens == 60, "today starts at local midnight")
+        n += check(statistics.lastHour.totalTokens == 60, "last hour includes recent event")
+        n += check(statistics.last24Hours.totalTokens == 180, "last 24h includes prior-day event")
+        n += check(statistics.today.requestCount == 1, "today request count")
+        n += check(statistics.last24Hours.requestCount == 2, "24h request count")
+        n += check(statistics.lastHourTrend.count == 60, "last hour has 60 minute buckets")
+        n += check(statistics.last24HoursTrend.count == 24, "last 24h has 24 hourly buckets")
+        n += check(
+            statistics.lastHourTrend.reduce(0) { $0 + $1.metrics.totalTokens }
+                == statistics.lastHour.totalTokens,
+            "hour trend sum matches hour total"
+        )
+        n += check(
+            statistics.last24HoursTrend.reduce(0) { $0 + $1.metrics.totalTokens }
+                == statistics.last24Hours.totalTokens,
+            "24h trend sum matches 24h total"
+        )
+        print("usage statistics fixtures ok")
+        return n
+    }
+
+    static func runPresentationModelTests() -> Int {
+        var n = 0
+        let annotationStart = ISO8601Parsing.date(from: "2026-07-28T01:00:00Z")!
+        let annotationSeries: [UsageSource: [UsageTrendPoint]] = [
+            .codex: [
+                UsageTrendPoint(
+                    bucketStart: annotationStart,
+                    metrics: UsageMetrics(freshInputTokens: 900, estimatedUSD: 0.09)
+                ),
+                UsageTrendPoint(
+                    bucketStart: annotationStart.addingTimeInterval(20 * 60),
+                    metrics: UsageMetrics(freshInputTokens: 700, estimatedUSD: 0.07)
+                ),
+            ],
+            .opencode: [
+                UsageTrendPoint(
+                    bucketStart: annotationStart.addingTimeInterval(60),
+                    metrics: UsageMetrics(freshInputTokens: 800, estimatedUSD: 0.08)
+                ),
+                UsageTrendPoint(
+                    bucketStart: annotationStart.addingTimeInterval(40 * 60),
+                    metrics: UsageMetrics(freshInputTokens: 600, estimatedUSD: 0.06)
+                ),
+            ],
+        ]
+        let annotations = UsageTrendAnnotationPicker.pick(
+            series: annotationSeries,
+            limit: 3,
+            minimumTimeSeparation: 12 * 60
+        )
+        n += check(annotations.count == 3, "chart annotation limit")
+        n += check(
+            annotations.map(\.point.metrics.totalTokens) == [900, 700, 600],
+            "chart annotations keep globally separated peaks in time order"
+        )
+        n += check(
+            zip(annotations, annotations.dropFirst()).allSatisfy {
+                $1.point.bucketStart.timeIntervalSince($0.point.bucketStart) >= 12 * 60
+            },
+            "chart annotations never overlap across sources"
+        )
+        n += check(
+            ResetFormatting.tokens(1_040_000_000) == "1.0B",
+            "billion token formatting"
+        )
+        n += check(
+            ResetFormatting.hitRate(0.978_04) == "97.8%",
+            "cache hit-rate formatting"
+        )
+        n += check(
+            ResetFormatting.hitRate(nil) == "—",
+            "unavailable cache hit rate"
+        )
+        n += check(
+            PetResolver.resolve(
+                running: 0,
+                calibrating: true,
+                allSourcesUnavailable: false
+            ) == .waiting,
+            "Zhumi waits during calibration"
+        )
+        n += check(
+            PetResolver.resolve(
+                running: 2,
+                calibrating: false,
+                allSourcesUnavailable: false,
+                unseen: 1
+            ) == .working,
+            "Zhumi active-task state wins over attention signals"
+        )
+        n += check(
+            PetResolver.resolve(
+                running: 0,
+                calibrating: false,
+                allSourcesUnavailable: true
+            ) == .attention,
+            "Zhumi calls attention when all sources fail"
+        )
+        n += check(
+            ResetFormatting.requestCount(0, known: false) == "—",
+            "unknown request count is not rendered as zero"
+        )
+        print("presentation model fixtures ok")
+        return n
+    }
+
     static func runTaskTests() -> Int {
         var n = 0
         let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
@@ -288,6 +437,53 @@ struct CodexIslandSmoke {
                 estimatedUSD: 1,
                 costPartial: false
             ),
+            usageStatistics: SourceUsageStatistics(
+                today: UsageMetrics(
+                    freshInputTokens: 20,
+                    cacheReadTokens: 80,
+                    outputTokens: 20,
+                    requestCount: 2,
+                    estimatedUSD: 1
+                ),
+                lastHour: UsageMetrics(
+                    freshInputTokens: 20,
+                    cacheReadTokens: 80,
+                    outputTokens: 20,
+                    requestCount: 2,
+                    estimatedUSD: 1
+                ),
+                last24Hours: UsageMetrics(
+                    freshInputTokens: 20,
+                    cacheReadTokens: 80,
+                    outputTokens: 20,
+                    requestCount: 2,
+                    estimatedUSD: 1
+                ),
+                lastHourTrend: [
+                    UsageTrendPoint(
+                        bucketStart: now,
+                        metrics: UsageMetrics(
+                            freshInputTokens: 20,
+                            cacheReadTokens: 80,
+                            outputTokens: 20,
+                            requestCount: 2,
+                            estimatedUSD: 1
+                        )
+                    ),
+                ],
+                last24HoursTrend: [
+                    UsageTrendPoint(
+                        bucketStart: now,
+                        metrics: UsageMetrics(
+                            freshInputTokens: 20,
+                            cacheReadTokens: 80,
+                            outputTokens: 20,
+                            requestCount: 2,
+                            estimatedUSD: 1
+                        )
+                    ),
+                ]
+            ),
             tasks: codexTasks
         )
         let opencode = SourceSnapshot(
@@ -301,6 +497,63 @@ struct CodexIslandSmoke {
                 estimatedUSD: 2,
                 costPartial: true
             ),
+            usageStatistics: SourceUsageStatistics(
+                today: UsageMetrics(
+                    freshInputTokens: 10,
+                    cacheReadTokens: 10,
+                    outputTokens: 10,
+                    reasoningTokens: 10,
+                    requestCount: 1,
+                    estimatedUSD: 2,
+                    costPartial: true
+                ),
+                lastHour: UsageMetrics(
+                    freshInputTokens: 10,
+                    cacheReadTokens: 10,
+                    outputTokens: 10,
+                    reasoningTokens: 10,
+                    requestCount: 1,
+                    estimatedUSD: 2,
+                    costPartial: true
+                ),
+                last24Hours: UsageMetrics(
+                    freshInputTokens: 10,
+                    cacheReadTokens: 10,
+                    outputTokens: 10,
+                    reasoningTokens: 10,
+                    requestCount: 1,
+                    estimatedUSD: 2,
+                    costPartial: true
+                ),
+                lastHourTrend: [
+                    UsageTrendPoint(
+                        bucketStart: now,
+                        metrics: UsageMetrics(
+                            freshInputTokens: 10,
+                            cacheReadTokens: 10,
+                            outputTokens: 10,
+                            reasoningTokens: 10,
+                            requestCount: 1,
+                            estimatedUSD: 2,
+                            costPartial: true
+                        )
+                    ),
+                ],
+                last24HoursTrend: [
+                    UsageTrendPoint(
+                        bucketStart: now,
+                        metrics: UsageMetrics(
+                            freshInputTokens: 10,
+                            cacheReadTokens: 10,
+                            outputTokens: 10,
+                            reasoningTokens: 10,
+                            requestCount: 1,
+                            estimatedUSD: 2,
+                            costPartial: true
+                        )
+                    ),
+                ]
+            ),
             tasks: openCodeTasks
         )
 
@@ -308,6 +561,22 @@ struct CodexIslandSmoke {
         n += check(merged.combinedHourSummary.totalTokens == 300, "combined hour tokens")
         n += check(merged.combinedHourSummary.estimatedUSD == 3, "combined hour cost")
         n += check(merged.combinedHourSummary.costPartial, "combined hour partial cost")
+        n += check(
+            merged.combinedUsageStatistics.today.totalTokens == 160,
+            "combined canonical today tokens"
+        )
+        n += check(
+            abs((merged.combinedUsageStatistics.today.cacheHitRate ?? 0) - 0.75) < 0.000_001,
+            "combined cache hit rate recomputed from token buckets"
+        )
+        n += check(
+            merged.combinedUsageStatistics.today.requestCount == 3,
+            "combined request count"
+        )
+        n += check(
+            merged.combinedUsageStatistics.lastHourTrend.first?.metrics.totalTokens == 160,
+            "combined trend metrics"
+        )
         n += check(merged.allTasks.first?.id == "opencode-newest", "tasks sorted by latest activity")
 
         let visible = merged.visibleTasks(limit: 2)
@@ -316,6 +585,46 @@ struct CodexIslandSmoke {
         let chartSeries = merged.chartSeries
         n += check(chartSeries.map(\.source) == [.codex, .opencode], "chart series source order")
         n += check(chartSeries.map { $0.points.first?.totalTokens ?? 0 } == [100, 200], "chart series stay separate")
+
+        let failedCodex = SourceSnapshot(
+            source: .codex,
+            rollingUsage: .empty(now: now.addingTimeInterval(10)),
+            usageStatistics: .empty,
+            health: [
+                CollectorHealth(
+                    collector: .tokens,
+                    status: .error,
+                    checkedAt: now.addingTimeInterval(10),
+                    errorCode: .sourceUnavailable
+                ),
+                CollectorHealth(
+                    collector: .tasks,
+                    status: .error,
+                    checkedAt: now.addingTimeInterval(10),
+                    errorCode: .sourceUnavailable
+                ),
+            ]
+        )
+        let transientFailure = UnifiedSnapshot.merge(
+            codex: failedCodex,
+            opencode: opencode,
+            now: now.addingTimeInterval(10)
+        )
+        let retained = transientFailure.retainingSuccessfulData(from: merged)
+        n += check(
+            retained.sources[.codex]?.usageStatistics.today.totalTokens == 120,
+            "transient token failure retains the last successful usage"
+        )
+        n += check(
+            retained.sources[.codex]?.tasks == codexTasks,
+            "transient task failure retains the last successful tasks"
+        )
+        n += check(
+            retained.sources[.codex]?.health.first {
+                $0.collector == .tokens
+            }?.status == .error,
+            "retained values still expose current collector failure"
+        )
         print("unified snapshot fixtures ok")
         return n
     }
@@ -380,6 +689,22 @@ struct CodexIslandSmoke {
         let initial = collector.snapshot(now: now)
         n += check(collector.events.count == 5_002, "all OpenCode messages loaded \(collector.events.count)")
         n += check(initial.rollingUsage.totalTokens == 10_004, "root and child tokens counted \(initial.rollingUsage.totalTokens)")
+        n += check(
+            initial.usageStatistics.today.totalTokens == 10_004,
+            "OpenCode today uses canonical token buckets"
+        )
+        n += check(
+            initial.usageStatistics.today.requestCount == 5_002,
+            "OpenCode assistant messages count as requests"
+        )
+        n += check(
+            initial.usageStatistics.lastHourTrend.count == 60,
+            "OpenCode last-hour trend buckets"
+        )
+        n += check(
+            initial.usageStatistics.last24HoursTrend.count == 24,
+            "OpenCode last-24h trend buckets"
+        )
         n += check(Set(collector.events.map(\.sessionID)) == Set(["root", "child"]), "root and child sessions retained")
 
         let incrementalTimestamp = nowMS - 500

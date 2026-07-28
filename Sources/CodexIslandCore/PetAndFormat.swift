@@ -10,10 +10,15 @@ public enum PetState: String, Sendable {
 }
 
 public enum PetResolver {
-    /// Match Scriptable widget priority: attention (unseen) > working > idle.
-    public static func resolve(running: Int, unseen: Int = 0) -> PetState {
-        if unseen > 0 { return .attention }
+    public static func resolve(
+        running: Int,
+        calibrating: Bool = false,
+        allSourcesUnavailable: Bool = false,
+        unseen: Int = 0
+    ) -> PetState {
         if running > 0 { return .working }
+        if calibrating { return .waiting }
+        if allSourcesUnavailable || unseen > 0 { return .attention }
         return .idle
     }
 }
@@ -65,6 +70,9 @@ public enum ResetFormatting {
     }
 
     public static func tokens(_ value: Int64) -> String {
+        if value >= 1_000_000_000 {
+            return String(format: "%.1fB", Double(value) / 1_000_000_000)
+        }
         if value >= 1_000_000 {
             return String(format: "%.1fM", Double(value) / 1_000_000)
         }
@@ -72,6 +80,15 @@ public enum ResetFormatting {
             return String(format: "%.1fK", Double(value) / 1_000)
         }
         return "\(value)"
+    }
+
+    public static func hitRate(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return String(format: "%.1f%%", value * 100)
+    }
+
+    public static func requestCount(_ value: Int, known: Bool) -> String {
+        known ? "\(value)" : "—"
     }
 
     public static func usd(_ value: Double, partial: Bool) -> String {

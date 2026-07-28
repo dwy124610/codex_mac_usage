@@ -74,6 +74,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
         let (rolling, _) = aggregateRolling(now: now)
         let minutes = minuteSeries(now: now, minutes: 60)
         let summary = hourSummary(now: now, minutes: 60)
+        let usageStatistics = statistics(now: now)
         let tasks = resolveTasks(now: now)
 
         let health: CollectorHealth
@@ -91,6 +92,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
             rollingUsage: rolling,
             minuteUsage: minutes,
             hourSummary: summary,
+            usageStatistics: usageStatistics,
             tasks: tasks,
             health: [health]
         )
@@ -188,7 +190,9 @@ public final class OpenCodeCollector: @unchecked Sendable {
                     cacheRead: s.tokensCacheRead,
                     cacheWrite: 0
                 ),
-                costUSD: s.cost
+                costUSD: s.cost,
+                requestCountContribution: 0,
+                requestCountKnown: false
             ))
             if s.timeCreated > cursor.lastTimeCreatedMS || (s.timeCreated == cursor.lastTimeCreatedMS && s.id > cursor.lastMessageID) {
                 cursor.lastTimeCreatedMS = s.timeCreated
@@ -371,6 +375,74 @@ public final class OpenCodeCollector: @unchecked Sendable {
             shares = result
         }
         return HourUsageSummary(totalTokens: tokens, estimatedUSD: usd, costPartial: partial, modelShares: shares)
+    }
+
+    private func statistics(
+        now: Date,
+        calendar: Calendar = .current
+    ) -> SourceUsageStatistics {
+        let todayStart = calendar.startOfDay(for: now)
+        let hourStart = now.addingTimeInterval(-3600)
+        let dayStart = now.addingTimeInterval(-24 * 3600)
+        return SourceUsageStatistics(
+            today: metrics(from: todayStart, through: now),
+            lastHour: metrics(from: hourStart, through: now),
+            last24Hours: metrics(from: dayStart, through: now),
+            lastHourTrend: trend(
+                from: hourStart,
+                through: now,
+                bucketCount: 60
+            ),
+            last24HoursTrend: trend(
+                from: dayStart,
+                through: now,
+                bucketCount: 24
+            )
+        )
+    }
+
+    private func metrics(from start: Date, through end: Date) -> UsageMetrics {
+        events.reduce(into: UsageMetrics()) { result, event in
+            guard event.timestamp >= start, event.timestamp <= end else { return }
+            result = result + metrics(for: event)
+        }
+    }
+
+    private func trend(
+        from start: Date,
+        through end: Date,
+        bucketCount: Int
+    ) -> [UsageTrendPoint] {
+        guard bucketCount > 0, end > start else { return [] }
+        let duration = end.timeIntervalSince(start) / Double(bucketCount)
+        var buckets = Array(repeating: UsageMetrics(), count: bucketCount)
+        for event in events where event.timestamp >= start && event.timestamp <= end {
+            let elapsed = event.timestamp.timeIntervalSince(start)
+            let rawIndex = Int(elapsed / duration)
+            let index = min(bucketCount - 1, max(0, rawIndex))
+            buckets[index] = buckets[index] + metrics(for: event)
+        }
+        return buckets.enumerated().map { index, metrics in
+            UsageTrendPoint(
+                bucketStart: start.addingTimeInterval(Double(index) * duration),
+                metrics: metrics
+            )
+        }
+    }
+
+    private func metrics(for event: UsageEvent) -> UsageMetrics {
+        let total = event.tokens.displayTotal
+        return UsageMetrics(
+            freshInputTokens: event.tokens.input,
+            cacheReadTokens: event.tokens.cacheRead,
+            cacheWriteTokens: event.tokens.cacheWrite,
+            outputTokens: event.tokens.output,
+            reasoningTokens: event.tokens.reasoning,
+            requestCount: total > 0 ? event.requestCountContribution : 0,
+            requestCountKnown: total == 0 || event.requestCountKnown,
+            estimatedUSD: event.costUSD ?? 0,
+            costPartial: total > 0 && event.costUSD == nil
+        )
     }
 
     private func resolveTasks(now: Date) -> [IslandTask] {

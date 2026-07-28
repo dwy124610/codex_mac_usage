@@ -172,6 +172,31 @@ public final class TokensCollector: @unchecked Sendable {
         )
     }
 
+    public func statistics(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> SourceUsageStatistics {
+        pruneEvents(now: now)
+        let todayStart = calendar.startOfDay(for: now)
+        let hourStart = now.addingTimeInterval(-3600)
+        let dayStart = now.addingTimeInterval(-24 * 3600)
+        return SourceUsageStatistics(
+            today: metrics(from: todayStart, through: now),
+            lastHour: metrics(from: hourStart, through: now),
+            last24Hours: metrics(from: dayStart, through: now),
+            lastHourTrend: trend(
+                from: hourStart,
+                through: now,
+                bucketCount: 60
+            ),
+            last24HoursTrend: trend(
+                from: dayStart,
+                through: now,
+                bucketCount: 24
+            )
+        )
+    }
+
     /// Bucket events into consecutive minute points (zeros filled) for the last `minutes` minutes.
     public func minuteSeries(now: Date = Date(), minutes: Int = 60) -> [MinuteUsagePoint] {
         pruneEvents(now: now)
@@ -564,8 +589,53 @@ public final class TokensCollector: @unchecked Sendable {
     }
 
     private func pruneEvents(now: Date) {
-        let start = now.addingTimeInterval(-24 * 3600)
+        let start = now.addingTimeInterval(-25 * 3600)
         events.removeAll { $0.timestamp < start }
+    }
+
+    private func metrics(from start: Date, through end: Date) -> UsageMetrics {
+        events.reduce(into: UsageMetrics()) { result, event in
+            guard event.timestamp >= start, event.timestamp <= end else { return }
+            result = result + metrics(for: event)
+        }
+    }
+
+    private func trend(
+        from start: Date,
+        through end: Date,
+        bucketCount: Int
+    ) -> [UsageTrendPoint] {
+        guard bucketCount > 0, end > start else { return [] }
+        let duration = end.timeIntervalSince(start) / Double(bucketCount)
+        var buckets = Array(repeating: UsageMetrics(), count: bucketCount)
+        for event in events where event.timestamp >= start && event.timestamp <= end {
+            let elapsed = event.timestamp.timeIntervalSince(start)
+            let rawIndex = Int(elapsed / duration)
+            let index = min(bucketCount - 1, max(0, rawIndex))
+            buckets[index] = buckets[index] + metrics(for: event)
+        }
+        return buckets.enumerated().map { index, metrics in
+            UsageTrendPoint(
+                bucketStart: start.addingTimeInterval(Double(index) * duration),
+                metrics: metrics
+            )
+        }
+    }
+
+    private func metrics(for event: TokenEvent) -> UsageMetrics {
+        let fresh = event.inputTokens
+            - event.cachedInputTokens
+            - event.cacheWriteInputTokens
+        let total = event.inputTokens + event.outputTokens
+        return UsageMetrics(
+            freshInputTokens: fresh,
+            cacheReadTokens: event.cachedInputTokens,
+            cacheWriteTokens: event.cacheWriteInputTokens,
+            outputTokens: event.outputTokens,
+            requestCount: total > 0 ? 1 : 0,
+            estimatedUSD: event.costKnown ? event.costUSD : 0,
+            costPartial: total > 0 && !event.costKnown
+        )
     }
 
     private func parseCounters(_ dict: [String: Any]) -> Counters? {

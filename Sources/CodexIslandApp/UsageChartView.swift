@@ -24,175 +24,128 @@ enum ChartFilter: String, CaseIterable {
     }
 }
 
+enum TrendPeriod: String, CaseIterable {
+    case lastHour
+    case last24Hours
+
+    var label: String {
+        switch self {
+        case .lastHour: "近1h"
+        case .last24Hours: "近24h"
+        }
+    }
+}
+
 struct UsageChartView: View {
-    let series: [UsageChartSeries]
-    let combinedSummary: HourUsageSummary
+    let sources: [UsageSource: SourceSnapshot]
     @State private var sourceFilter: ChartFilter = .all
+    @State private var period: TrendPeriod = .lastHour
+
+    private struct Series: Identifiable {
+        let source: UsageSource
+        let points: [UsageTrendPoint]
+
+        var id: UsageSource { source }
+    }
+
+    private var availableSources: [UsageSource] {
+        UsageSource.allCases.filter { sources[$0] != nil }
+    }
 
     private var availableFilters: [ChartFilter] {
-        [.all] + series.map { item in
-            item.source == .codex ? .codex : .opencode
+        [.all] + availableSources.map {
+            $0 == .codex ? .codex : .opencode
         }
     }
 
-    private var activeSeries: [UsageChartSeries] {
-        guard let source = sourceFilter.source else { return series }
-        return series.filter { $0.source == source }
+    private var visibleSources: [UsageSource] {
+        guard let source = sourceFilter.source else { return availableSources }
+        return sources[source] == nil ? [] : [source]
     }
 
-    private var activeSummary: HourUsageSummary {
-        guard let source = sourceFilter.source else { return combinedSummary }
-        return series.first(where: { $0.source == source })?.summary ?? .empty
+    private var unavailableVisibleSources: [UsageSource] {
+        visibleSources.filter { source in
+            sources[source]?.health.contains {
+                $0.collector == .tokens && $0.status == .error
+            } == true
+        }
     }
 
-    private var allPoints: [MinuteUsagePoint] {
+    private var activeSeries: [Series] {
+        visibleSources.compactMap { source in
+            guard let statistics = sources[source]?.usageStatistics else { return nil }
+            let points = period == .lastHour
+                ? statistics.lastHourTrend
+                : statistics.last24HoursTrend
+            return Series(source: source, points: points)
+        }
+    }
+
+    private var activeStatistics: SourceUsageStatistics {
+        SourceUsageStatistics.merge(
+            visibleSources.compactMap { sources[$0]?.usageStatistics }
+        )
+    }
+
+    private var activeMetrics: UsageMetrics {
+        period == .lastHour
+            ? activeStatistics.lastHour
+            : activeStatistics.last24Hours
+    }
+
+    private var allPoints: [UsageTrendPoint] {
         activeSeries.flatMap(\.points)
     }
 
-    private var labels: [ChartLabel] {
-        guard sourceFilter != .all else { return [] }
-        return Self.pickLabels(in: allPoints)
+    private var annotations: [UsageTrendAnnotation] {
+        UsageTrendAnnotationPicker.pick(
+            series: Dictionary(
+                uniqueKeysWithValues: activeSeries.map { ($0.source, $0.points) }
+            ),
+            limit: period == .lastHour ? 3 : 4,
+            minimumTimeSeparation: period == .lastHour ? 12 * 60 : 4 * 60 * 60
+        )
     }
 
     private var yMax: Double {
-        let peak = allPoints.map(\.totalTokens).max() ?? 0
-        return max(1, Double(peak) * 1.5)
+        let peak = allPoints.map(\.metrics.totalTokens).max() ?? 0
+        return max(1, Double(peak) * 1.6)
     }
 
-    private var annotationColor: Color {
-        guard let source = sourceFilter.source else { return IslandTheme.goldBright }
-        return color(for: source)
+    private var requestCountLabel: String {
+        ResetFormatting.requestCount(
+            activeMetrics.requestCount,
+            known: activeMetrics.requestCountKnown
+        )
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Text(activeSummary.caption)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(sourceFilter == .opencode ? IslandTheme.openCode : IslandTheme.goldBright)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    .shadow(color: .black.opacity(0.7), radius: 1.2, y: 0.5)
+        VStack(alignment: .leading, spacing: 5) {
+            chartHeader
 
-                if sourceFilter == .all {
-                    sourceLegend
-                }
-
-                Spacer(minLength: 0)
-
-                Picker("来源", selection: $sourceFilter) {
-                    ForEach(availableFilters, id: \.self) { filter in
-                        Text(filter.label).tag(filter)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
-                .scaleEffect(0.75)
-            }
-
-            if allPoints.allSatisfy({ $0.totalTokens == 0 }) {
-                Text("暂无分钟级曲线")
+            if allPoints.allSatisfy({ $0.metrics.totalTokens == 0 }) {
+                Text(
+                    unavailableVisibleSources.count == visibleSources.count
+                        ? "来源暂不可用"
+                        : "暂无\(period.label)趋势"
+                )
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(IslandTheme.muted.opacity(0.7))
-                    .frame(maxWidth: .infinity, minHeight: 68, alignment: .center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
-                Chart {
-                    ForEach(activeSeries) { item in
-                        ForEach(item.points) { point in
-                            LineMark(
-                                x: .value("分钟", point.minuteStart),
-                                y: .value("Token", point.totalTokens),
-                                series: .value("来源", item.source.rawValue)
-                            )
-                            .foregroundStyle(color(for: item.source))
-                            .interpolationMethod(.catmullRom)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5))
-
-                            AreaMark(
-                                x: .value("分钟", point.minuteStart),
-                                y: .value("Token", point.totalTokens),
-                                series: .value("来源", item.source.rawValue)
-                            )
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [
-                                        color(for: item.source).opacity(sourceFilter == .all ? 0.10 : 0.22),
-                                        .clear,
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .interpolationMethod(.catmullRom)
-                        }
-                    }
-
-                    ForEach(labels) { item in
-                        PointMark(
-                            x: .value("分钟", item.point.minuteStart),
-                            y: .value("Token", item.point.totalTokens)
-                        )
-                        .symbolSize(18)
-                        .foregroundStyle(annotationColor)
-                        .annotation(position: item.position, spacing: 2) {
-                            VStack(spacing: 0) {
-                                Text(ResetFormatting.tokens(item.point.totalTokens))
-                                    .font(.system(size: 7, weight: .bold, design: .rounded))
-                                    .foregroundStyle(Color.white)
-                                if item.point.estimatedUSD > 0 {
-                                    Text(ResetFormatting.usd(item.point.estimatedUSD, partial: item.point.costPartial))
-                                        .font(.system(size: 6, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(annotationColor.opacity(0.8))
-                                }
-                            }
-                            .padding(.horizontal, 3)
-                            .padding(.vertical, 1)
-                            .background(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(Color.black.opacity(0.75))
-                            )
-                        }
-                    }
-                }
-                .chartYScale(domain: 0 ... yMax)
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
-                            .foregroundStyle(IslandTheme.gold.opacity(0.10))
-                        AxisValueLabel(anchor: .top) {
-                            if let date = value.as(Date.self) {
-                                Text(Self.timeLabel(date))
-                                    .font(.system(size: 7, weight: .semibold))
-                                    .foregroundStyle(IslandTheme.muted)
-                            }
-                        }
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 2)) { value in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
-                            .foregroundStyle(IslandTheme.gold.opacity(0.10))
-                        AxisValueLabel {
-                            if let n = value.as(Double.self) {
-                                Text(ResetFormatting.tokens(Int64(n)))
-                                    .font(.system(size: 7, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(IslandTheme.muted.opacity(0.85))
-                            }
-                        }
-                    }
-                }
-                .chartLegend(.hidden)
-                .frame(height: 68)
+                chart
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .background(IslandTheme.card.opacity(0.9), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 6)
+        .background(
+            IslandTheme.card.opacity(0.82),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(IslandTheme.gold.opacity(0.14), lineWidth: 0.6)
         )
-        .clipped()
         .onChange(of: availableFilters) { _, filters in
             if !filters.contains(sourceFilter) {
                 sourceFilter = .all
@@ -200,19 +153,177 @@ struct UsageChartView: View {
         }
     }
 
-    private var sourceLegend: some View {
-        HStack(spacing: 4) {
-            ForEach(series) { item in
-                HStack(spacing: 2) {
-                    Circle()
-                        .fill(color(for: item.source))
-                        .frame(width: 4, height: 4)
-                    Text(item.source == .codex ? "C" : "O")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(color(for: item.source))
+    private var chartHeader: some View {
+        HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text("\(period.label) \(ResetFormatting.tokens(activeMetrics.totalTokens))")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(headerColor)
+                        .monospacedDigit()
+                    sourceLegend
+                }
+                HStack(spacing: 3) {
+                    Text(
+                        "调用 \(requestCountLabel) · 命中 \(ResetFormatting.hitRate(activeMetrics.cacheHitRate))"
+                    )
+                    if !unavailableVisibleSources.isEmpty {
+                        Text("· 保留上次结果")
+                            .foregroundStyle(IslandTheme.warning)
+                    }
+                }
+                .font(.system(size: 7, weight: .semibold, design: .rounded))
+                .foregroundStyle(headerColor.opacity(0.7))
+                .monospacedDigit()
+            }
+
+            Spacer(minLength: 4)
+
+            Picker("周期", selection: $period) {
+                ForEach(TrendPeriod.allCases, id: \.self) {
+                    Text($0.label).tag($0)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 92)
+            .scaleEffect(0.82)
+
+            Picker("来源", selection: $sourceFilter) {
+                ForEach(availableFilters, id: \.self) {
+                    Text($0.label).tag($0)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 142)
+            .scaleEffect(0.82)
+        }
+        .frame(height: 28)
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(activeSeries) { item in
+                ForEach(item.points) { point in
+                    LineMark(
+                        x: .value("时间", point.bucketStart),
+                        y: .value("Token", point.metrics.totalTokens),
+                        series: .value("来源", item.source.rawValue)
+                    )
+                    .foregroundStyle(color(for: item.source))
+                    .interpolationMethod(.catmullRom)
+                    .lineStyle(StrokeStyle(lineWidth: 1.6))
+
+                    AreaMark(
+                        x: .value("时间", point.bucketStart),
+                        y: .value("Token", point.metrics.totalTokens),
+                        series: .value("来源", item.source.rawValue)
+                    )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                color(for: item.source).opacity(
+                                    sourceFilter == .all ? 0.09 : 0.2
+                                ),
+                                .clear,
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .interpolationMethod(.catmullRom)
+                }
+            }
+
+            ForEach(Array(annotations.enumerated()), id: \.element.id) {
+                index, annotation in
+                PointMark(
+                    x: .value("标注时间", annotation.point.bucketStart),
+                    y: .value("标注 Token", annotation.point.metrics.totalTokens)
+                )
+                .foregroundStyle(color(for: annotation.source))
+                .symbolSize(18)
+                .annotation(
+                    position: index.isMultiple(of: 2) ? .top : .bottom,
+                    alignment: .center,
+                    spacing: 3
+                ) {
+                    annotationLabel(annotation)
                 }
             }
         }
+        .chartYScale(domain: 0 ... yMax)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
+                    .foregroundStyle(IslandTheme.gold.opacity(0.1))
+                AxisValueLabel(anchor: .top) {
+                    if let date = value.as(Date.self) {
+                        Text(timeLabel(date))
+                            .font(.system(size: 7, weight: .semibold))
+                            .foregroundStyle(IslandTheme.muted)
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
+                    .foregroundStyle(IslandTheme.gold.opacity(0.1))
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(ResetFormatting.tokens(Int64(number)))
+                            .font(.system(size: 7, weight: .semibold, design: .rounded))
+                            .foregroundStyle(IslandTheme.muted.opacity(0.85))
+                    }
+                }
+            }
+        }
+        .chartLegend(.hidden)
+    }
+
+    private func annotationLabel(
+        _ annotation: UsageTrendAnnotation
+    ) -> some View {
+        HStack(spacing: 3) {
+            Text(ResetFormatting.tokens(annotation.point.metrics.totalTokens))
+            Text(
+                ResetFormatting.usd(
+                    annotation.point.metrics.estimatedUSD,
+                    partial: annotation.point.metrics.costPartial
+                )
+            )
+            .foregroundStyle(color(for: annotation.source).opacity(0.86))
+        }
+        .font(.system(size: 6.5, weight: .bold, design: .rounded))
+        .monospacedDigit()
+        .foregroundStyle(Color.white.opacity(0.94))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(Color.black.opacity(0.82), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(color(for: annotation.source).opacity(0.42), lineWidth: 0.5)
+        )
+    }
+
+    private var sourceLegend: some View {
+        HStack(spacing: 4) {
+            ForEach(visibleSources, id: \.self) { source in
+                HStack(spacing: 2) {
+                    Circle()
+                        .fill(color(for: source))
+                        .frame(width: 4, height: 4)
+                    Text(source.shortLabel)
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(color(for: source))
+                }
+            }
+        }
+    }
+
+    private var headerColor: Color {
+        guard let source = sourceFilter.source else { return IslandTheme.goldBright }
+        return color(for: source)
     }
 
     private func color(for source: UsageSource) -> Color {
@@ -222,36 +333,9 @@ struct UsageChartView: View {
         }
     }
 
-    struct ChartLabel: Identifiable {
-        var id: Date { point.minuteStart }
-        var point: MinuteUsagePoint
-        var position: AnnotationPosition
-    }
-
-    static func pickLabels(in points: [MinuteUsagePoint]) -> [ChartLabel] {
-        let active = points.filter { $0.totalTokens > 0 }
-        guard !active.isEmpty else { return [] }
-        let minGap: TimeInterval = 12 * 60
-        let ranked = active.sorted { $0.totalTokens > $1.totalTokens }
-        var chosen: [MinuteUsagePoint] = []
-        for candidate in ranked {
-            let farEnough = chosen.allSatisfy {
-                abs($0.minuteStart.timeIntervalSince(candidate.minuteStart)) >= minGap
-            }
-            if farEnough {
-                chosen.append(candidate)
-            }
-            if chosen.count >= 3 { break }
-        }
-        chosen.sort { $0.minuteStart < $1.minuteStart }
-        return chosen.enumerated().map { index, point in
-            ChartLabel(point: point, position: index % 2 == 0 ? .top : .bottom)
-        }
-    }
-
-    private static func timeLabel(_ date: Date) -> String {
+    private func timeLabel(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
+        formatter.dateFormat = period == .lastHour ? "HH:mm" : "HH时"
         return formatter.string(from: date)
     }
 }
