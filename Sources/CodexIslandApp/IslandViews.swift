@@ -222,7 +222,7 @@ struct UsageOverviewView: View {
     }
 
     private func quotaAvailable(_ snapshot: SourceSnapshot?) -> Bool {
-        snapshot?.health.first { $0.collector == .quota }?.status == .ok
+        snapshot?.quota?.windows.isEmpty == false
     }
 
     private func sourceColor(_ source: UsageSource) -> Color {
