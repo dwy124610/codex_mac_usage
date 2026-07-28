@@ -17,6 +17,7 @@ struct SourceBadge: View {
         switch source {
         case .codex: IslandTheme.goldBright
         case .opencode: IslandTheme.openCode
+        case .grok: IslandTheme.grok
         }
     }
 
@@ -24,6 +25,7 @@ struct SourceBadge: View {
         switch source {
         case .codex: IslandTheme.gold.opacity(0.25)
         case .opencode: IslandTheme.openCode.opacity(0.25)
+        case .grok: IslandTheme.grok.opacity(0.25)
         }
     }
 }

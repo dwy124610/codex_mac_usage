@@ -22,9 +22,7 @@ struct UsageOverviewView: View {
 
     var body: some View {
         let snapshot = store.snapshot
-        let sources: [UsageSource] = store.openCodeEnabled
-            ? [.codex, .opencode]
-            : [.codex]
+        let sources = overviewSources
         let allUnavailable = sources.allSatisfy {
             !usageAvailable(snapshot.sources[$0])
         }
@@ -65,7 +63,7 @@ struct UsageOverviewView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .frame(width: 468)
-        .frame(minHeight: 78)
+        .frame(minHeight: 98)
         .background(
             IslandTheme.card.opacity(0.72),
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -74,6 +72,13 @@ struct UsageOverviewView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .stroke(IslandTheme.gold.opacity(0.15), lineWidth: 0.6)
         )
+    }
+
+    private var overviewSources: [UsageSource] {
+        var sources: [UsageSource] = [.codex]
+        if store.openCodeEnabled { sources.append(.opencode) }
+        if store.grokEnabled { sources.append(.grok) }
+        return sources
     }
 
     private var overviewHeader: some View {
@@ -199,6 +204,7 @@ struct UsageOverviewView: View {
         switch source {
         case .codex: IslandTheme.goldBright
         case .opencode: IslandTheme.openCode
+        case .grok: IslandTheme.grok
         }
     }
 }
@@ -215,7 +221,7 @@ struct ExpandedIslandView: View {
                 .clipped()
 
             ExpandedTasksView(snapshot: store.snapshot)
-                .frame(height: 84)
+                .frame(height: 102)
         }
         .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -249,7 +255,7 @@ struct ExpandedTasksView: View {
                     .islandReadable()
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .center)
             } else {
-                ForEach(snapshot.visibleTasks(limit: 3)) { task in
+                ForEach(snapshot.visibleTasks(limit: 4)) { task in
                     taskRow(task)
                 }
             }
@@ -297,6 +303,7 @@ struct ExpandedTasksView: View {
         switch source {
         case .codex: IslandTheme.goldBright
         case .opencode: IslandTheme.openCode
+        case .grok: IslandTheme.grok
         }
     }
 }

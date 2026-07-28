@@ -372,25 +372,50 @@ public struct UnifiedSnapshot: Equatable, Sendable {
     }
 
     public static func merge(codex: SourceSnapshot, opencode: SourceSnapshot?, now: Date) -> UnifiedSnapshot {
-        var sources: [UsageSource: SourceSnapshot] = [.codex: codex]
-        var allTasks = codex.tasks
-        var combinedUsage = codex.rollingUsage
-        var combinedMinute = codex.minuteUsage
+        merge(codex: codex, opencode: opencode, grok: nil, now: now)
+    }
 
-        if let oc = opencode {
-            sources[.opencode] = oc
-            allTasks += oc.tasks
+    public static func merge(
+        codex: SourceSnapshot,
+        opencode: SourceSnapshot?,
+        grok: SourceSnapshot?,
+        now: Date
+    ) -> UnifiedSnapshot {
+        var snapshots = [codex]
+        if let opencode { snapshots.append(opencode) }
+        if let grok { snapshots.append(grok) }
+        return merge(snapshots, now: now)
+    }
+
+    public static func merge(_ snapshots: [SourceSnapshot], now: Date) -> UnifiedSnapshot {
+        guard let first = snapshots.first else {
+            return UnifiedSnapshot(observedAt: now, combinedUsage: .empty(now: now))
+        }
+
+        var sources: [UsageSource: SourceSnapshot] = [:]
+        var allTasks: [IslandTask] = []
+        var combinedUsage = first.rollingUsage
+        var combinedMinute = first.minuteUsage
+        var isFirst = true
+
+        for snap in snapshots {
+            sources[snap.source] = snap
+            allTasks += snap.tasks
+            if isFirst {
+                isFirst = false
+                continue
+            }
             combinedUsage = RollingUsage(
-                windowStart: min(codex.rollingUsage.windowStart, oc.rollingUsage.windowStart),
-                windowEnd: max(codex.rollingUsage.windowEnd, oc.rollingUsage.windowEnd),
-                inputTokens: codex.rollingUsage.inputTokens + oc.rollingUsage.inputTokens,
-                cachedInputTokens: codex.rollingUsage.cachedInputTokens + oc.rollingUsage.cachedInputTokens,
-                outputTokens: codex.rollingUsage.outputTokens + oc.rollingUsage.outputTokens,
-                totalTokens: codex.rollingUsage.totalTokens + oc.rollingUsage.totalTokens,
-                estimatedUSD: codex.rollingUsage.estimatedUSD + oc.rollingUsage.estimatedUSD,
-                costPartial: codex.rollingUsage.costPartial || oc.rollingUsage.costPartial
+                windowStart: min(combinedUsage.windowStart, snap.rollingUsage.windowStart),
+                windowEnd: max(combinedUsage.windowEnd, snap.rollingUsage.windowEnd),
+                inputTokens: combinedUsage.inputTokens + snap.rollingUsage.inputTokens,
+                cachedInputTokens: combinedUsage.cachedInputTokens + snap.rollingUsage.cachedInputTokens,
+                outputTokens: combinedUsage.outputTokens + snap.rollingUsage.outputTokens,
+                totalTokens: combinedUsage.totalTokens + snap.rollingUsage.totalTokens,
+                estimatedUSD: combinedUsage.estimatedUSD + snap.rollingUsage.estimatedUSD,
+                costPartial: combinedUsage.costPartial || snap.rollingUsage.costPartial
             )
-            combinedMinute = mergeMinuteSeries(codex: codex.minuteUsage, opencode: oc.minuteUsage)
+            combinedMinute = mergeMinuteSeries(combinedMinute, snap.minuteUsage)
         }
 
         allTasks.sort {
@@ -440,16 +465,20 @@ public struct UnifiedSnapshot: Equatable, Sendable {
         return UnifiedSnapshot.merge(
             codex: codex,
             opencode: retainedSources[.opencode],
+            grok: retainedSources[.grok],
             now: observedAt
         )
     }
 
-    private static func mergeMinuteSeries(codex: [MinuteUsagePoint], opencode: [MinuteUsagePoint]) -> [MinuteUsagePoint] {
+    private static func mergeMinuteSeries(
+        _ lhs: [MinuteUsagePoint],
+        _ rhs: [MinuteUsagePoint]
+    ) -> [MinuteUsagePoint] {
         var byMinute: [Date: (tokens: Int64, usd: Double, partial: Bool)] = [:]
-        for p in codex {
+        for p in lhs {
             byMinute[p.minuteStart] = (p.totalTokens, p.estimatedUSD, p.costPartial)
         }
-        for p in opencode {
+        for p in rhs {
             let existing = byMinute[p.minuteStart] ?? (0, 0, false)
             byMinute[p.minuteStart] = (
                 existing.tokens + p.totalTokens,
@@ -458,7 +487,12 @@ public struct UnifiedSnapshot: Equatable, Sendable {
             )
         }
         return byMinute.sorted { $0.key < $1.key }.map {
-            MinuteUsagePoint(minuteStart: $0.key, totalTokens: $0.value.tokens, estimatedUSD: $0.value.usd, costPartial: $0.value.partial)
+            MinuteUsagePoint(
+                minuteStart: $0.key,
+                totalTokens: $0.value.tokens,
+                estimatedUSD: $0.value.usd,
+                costPartial: $0.value.partial
+            )
         }
     }
 }

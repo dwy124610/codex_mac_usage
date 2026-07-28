@@ -12,6 +12,7 @@ enum IslandTheme {
     static let violet = Color(red: 0.88, green: 0.72, blue: 1.0)
 
     static let openCode = Color(red: 0.40, green: 0.85, blue: 1.00)
+    static let grok = Color(red: 0.98, green: 0.62, blue: 0.72)
     static let healthy = Color(red: 0.28, green: 0.85, blue: 0.48)
     static let warning = Color.orange
     static let error = Color.red

@@ -16,6 +16,7 @@ final class IslandStore: ObservableObject {
     @Published var launchAtLoginEnabled: Bool
     @Published var openCodeEnabled: Bool
     @Published var openCodeDBPath: String
+    @Published var grokEnabled: Bool
 
     private let tokensCollector: TokensCollector
     private let coordinator: UsageCoordinator
@@ -45,6 +46,10 @@ final class IslandStore: ObservableObject {
         let ocPath = defaults.string(forKey: "openCodeDBPath") ?? ""
         openCodeEnabled = ocEnabled
         openCodeDBPath = ocPath
+        let gEnabled = GrokDefaults.isEnabled(
+            storedValue: defaults.object(forKey: "grokEnabled") as? Bool
+        )
+        grokEnabled = gEnabled
 
         let paths = AppPaths(
             codexBarHistory: URL(fileURLWithPath: hPath),
@@ -59,7 +64,8 @@ final class IslandStore: ObservableObject {
             paths: paths,
             tokens: tokens,
             openCodeCollector: ocCollector,
-            openCodeEnabled: ocEnabled
+            openCodeEnabled: ocEnabled,
+            grokEnabled: gEnabled
         )
         snapshot = .placeholder()
     }
@@ -79,12 +85,14 @@ final class IslandStore: ObservableObject {
         defaults.set(pollIntervalSeconds, forKey: "pollInterval")
         defaults.set(openCodeEnabled, forKey: "openCodeEnabled")
         defaults.set(openCodeDBPath, forKey: "openCodeDBPath")
+        defaults.set(grokEnabled, forKey: "grokEnabled")
         _ = LaunchAtLogin.setEnabled(launchAtLoginEnabled)
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
         Task {
             let path = openCodeEnabled ? (openCodeDBPath.isEmpty ? nil : openCodeDBPath) : nil
             await coordinator.setCLIPath(cliPath)
             await coordinator.setOpenCodeEnabled(openCodeEnabled, databasePath: path)
+            await coordinator.setGrokEnabled(grokEnabled)
         }
         restartPollTimer()
         refreshNow()

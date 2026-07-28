@@ -12,12 +12,14 @@ struct CodexIslandSmoke {
         failures += runPresentationModelTests()
         failures += runTokenIndexTests()
         failures += runTaskTests()
+        failures += runGrokTasksTests()
         failures += runUnifiedSnapshotTests()
         failures += runOpenCodePaginationTests()
         failures += await runUsageCoordinatorEnablementTests()
         failures += runSingleInstanceTests()
         failures += runOpenCodeLiveSmoke()
         failures += runLiveSmoke()
+        failures += await runGrokLiveSmoke()
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s)\n", stderr)
             exit(1)
@@ -586,6 +588,33 @@ struct CodexIslandSmoke {
         n += check(chartSeries.map(\.source) == [.codex, .opencode], "chart series source order")
         n += check(chartSeries.map { $0.points.first?.totalTokens ?? 0 } == [100, 200], "chart series stay separate")
 
+        let grok = SourceSnapshot(
+            source: .grok,
+            rollingUsage: RollingUsage(
+                windowStart: now.addingTimeInterval(-3600),
+                windowEnd: now,
+                totalTokens: 50,
+                estimatedUSD: 0.5
+            ),
+            tasks: [
+                IslandTask(
+                    id: "grok-1",
+                    title: "grok-task",
+                    startedAt: now.addingTimeInterval(-10),
+                    lastActivityAt: now.addingTimeInterval(-1),
+                    source: .grok
+                )
+            ]
+        )
+        let triple = UnifiedSnapshot.merge(codex: codex, opencode: opencode, grok: grok, now: now)
+        n += check(triple.sources.count == 3, "three sources merged")
+        n += check(triple.sources[.grok] != nil, "grok source present")
+        n += check(triple.runningCount == 4, "four running tasks across three sources")
+        let tripleVisible = triple.visibleTasks(limit: 3)
+        n += check(
+            Set(tripleVisible.map(\.source)) == Set([.codex, .opencode, .grok]),
+            "visible tasks include grok"
+        )
         let failedCodex = SourceSnapshot(
             source: .codex,
             rollingUsage: .empty(now: now.addingTimeInterval(10)),
@@ -758,7 +787,58 @@ struct CodexIslandSmoke {
             enabledMissing.sources[.opencode]?.health.contains { $0.status == .error } == true,
             "enabled missing OpenCode source reports health"
         )
+        n += check(enabledMissing.sources[.grok] != nil, "enabled Grok source retained by default")
+
+        await coordinator.setGrokEnabled(false)
+        let grokDisabled = await coordinator.collect(now: now)
+        n += check(grokDisabled.sources[.grok] == nil, "disabled Grok source omitted")
         print("usage coordinator enablement fixtures ok")
+        return n
+    }
+
+    static func runGrokTasksTests() -> Int {
+        var n = 0
+        n += check(GrokDefaults.isEnabled(storedValue: nil), "Grok defaults enabled")
+        n += check(!GrokDefaults.isEnabled(storedValue: false), "Grok explicit disable retained")
+        n += check(UsageSource.grok.shortLabel == "G", "Grok short label")
+
+        let now = ISO8601Parsing.date(from: "2026-07-28T04:52:12Z")!
+        let selfPID = Int(ProcessInfo.processInfo.processIdentifier)
+        let json = """
+        [{"session_id":"abc-123","pid":\(selfPID),"cwd":"/Users/demo/codex_usage_mac","opened_at":"2026-07-28T04:52:12.611550Z"}]
+        """
+        let (tasks, health) = GrokTasksCollector.parse(data: Data(json.utf8), now: now)
+        n += check(health.status == .ok, "Grok tasks health ok")
+        n += check(tasks.count == 1, "Grok alive pid becomes task")
+        n += check(tasks.first?.source == .grok, "Grok task source")
+        n += check(tasks.first?.title == "codex_usage_mac", "Grok task title from cwd")
+
+        let deadJSON = """
+        [{"session_id":"dead","pid":99999999,"cwd":"/tmp/x","opened_at":"2026-07-28T04:52:12Z"}]
+        """
+        let (deadTasks, _) = GrokTasksCollector.parse(data: Data(deadJSON.utf8), now: now)
+        n += check(deadTasks.isEmpty, "dead Grok pid ignored")
+        print("Grok task fixtures ok")
+        return n
+    }
+
+    static func runGrokLiveSmoke() async -> Int {
+        var n = 0
+        let now = Date()
+        let (tasks, tasksHealth) = GrokTasksCollector.collect(now: now)
+        print(
+            "live Grok tasks health=\(tasksHealth.status.rawValue) running=\(tasks.count) titles=\(tasks.map(\.title))"
+        )
+        n += check(tasksHealth.status == .ok, "live Grok tasks collect")
+
+        let snap = await GrokCollector().snapshot(now: now)
+        let tokenHealth = snap.health.first { $0.collector == .tokens }
+        let quotaHealth = snap.health.first { $0.collector == .quota }
+        print(
+            "live Grok source tokens=\(snap.usageStatistics.today.totalTokens) last24h=\(snap.usageStatistics.last24Hours.totalTokens) weekly=\(snap.quota?.percent(for: .weekly).map { String(format: "%.1f" , $0) } ?? "—") tokenHealth=\(tokenHealth?.status.rawValue ?? "?") quotaHealth=\(quotaHealth?.status.rawValue ?? "?") tasks=\(snap.tasks.count)"
+        )
+        n += check(snap.source == .grok, "live Grok snapshot source")
+        n += check(snap.health.count >= 2, "live Grok health entries")
         return n
     }
 

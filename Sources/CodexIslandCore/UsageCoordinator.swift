@@ -4,21 +4,27 @@ public actor UsageCoordinator {
     public let codexEngine: TelemetryEngine
     public let openCodeCollector: OpenCodeCollector
     public let openCodeQuotaCollector: OpenCodeQuotaCollector
+    public let grokCollector: GrokCollector
     public var openCodeEnabled: Bool
     public var openCodeDBPath: String?
+    public var grokEnabled: Bool
 
     public init(
         paths: AppPaths = .defaults(),
         tokens: TokensCollector = TokensCollector(),
         openCodeCollector: OpenCodeCollector = OpenCodeCollector(),
         openCodeQuotaCollector: OpenCodeQuotaCollector? = nil,
-        openCodeEnabled: Bool = true
+        grokCollector: GrokCollector = GrokCollector(),
+        openCodeEnabled: Bool = true,
+        grokEnabled: Bool = true
     ) {
         self.codexEngine = TelemetryEngine(paths: paths, tokens: tokens)
         self.openCodeCollector = openCodeCollector
         self.openCodeQuotaCollector = openCodeQuotaCollector
             ?? OpenCodeQuotaCollector(cliURL: paths.codexBarCLI)
+        self.grokCollector = grokCollector
         self.openCodeEnabled = openCodeEnabled
+        self.grokEnabled = grokEnabled
     }
 
     public func collect(now: Date) async -> UnifiedSnapshot {
@@ -40,9 +46,17 @@ public actor UsageCoordinator {
             openCodeSnap = nil
         }
 
+        let grokSnap: SourceSnapshot?
+        if grokEnabled {
+            grokSnap = await grokCollector.snapshot(now: now)
+        } else {
+            grokSnap = nil
+        }
+
         return UnifiedSnapshot.merge(
             codex: await codexSnap,
             opencode: openCodeSnap,
+            grok: grokSnap,
             now: now
         )
     }
@@ -61,6 +75,10 @@ public actor UsageCoordinator {
         _ = openCodeCollector.openDatabase(
             userDefinedPath: databasePath.flatMap { $0.isEmpty ? nil : $0 }
         )
+    }
+
+    public func setGrokEnabled(_ enabled: Bool) {
+        grokEnabled = enabled
     }
 
     public func setCLIPath(_ path: String) async {

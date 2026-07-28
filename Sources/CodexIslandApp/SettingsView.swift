@@ -3,6 +3,7 @@ import SwiftUI
 enum SettingsTab: String, CaseIterable {
     case general = "常规"
     case opencode = "OpenCode"
+    case grok = "Grok"
     case display = "显示"
 
     var label: String { rawValue }
@@ -28,6 +29,8 @@ struct SettingsView: View {
                 generalSettings
             case .opencode:
                 OpenCodeSettingsView(store: store)
+            case .grok:
+                grokSettings
             case .display:
                 displaySettings
             }
@@ -51,6 +54,20 @@ struct SettingsView: View {
                     .monospacedDigit()
                     .frame(width: 28, alignment: .trailing)
             }
+            Button("Save & Refresh") {
+                store.applySettings()
+            }
+            .keyboardShortcut(.defaultAction)
+        }
+        .padding(20)
+    }
+
+    private var grokSettings: some View {
+        Form {
+            Toggle("启用 Grok", isOn: $store.grokEnabled)
+            Text("读取 ~/.grok 凭证、网关用量与 active_sessions。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Button("Save & Refresh") {
                 store.applySettings()
             }

@@ -5,12 +5,9 @@ import CodexIslandCore
 @main
 struct CodexIslandMain {
     static func main() {
+        // Second instance: exit silently. Never activate — that steals focus when a
+        // LaunchAgent/login-item double-start races the already-running accessory app.
         guard let instanceLock = SingleInstanceGuard.acquire() else {
-            if let bundleID = Bundle.main.bundleIdentifier {
-                NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-                    .first?
-                    .activate(options: [])
-            }
             return
         }
 

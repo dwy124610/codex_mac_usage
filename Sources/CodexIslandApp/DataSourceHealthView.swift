@@ -29,6 +29,7 @@ struct DataSourceHealthView: View {
         switch source {
         case .codex: IslandTheme.goldSoft
         case .opencode: IslandTheme.openCode
+        case .grok: IslandTheme.grok
         }
     }
 }
