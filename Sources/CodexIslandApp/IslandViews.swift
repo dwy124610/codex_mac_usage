@@ -196,7 +196,7 @@ struct UsageOverviewView: View {
         color: Color
     ) -> some View {
         VStack(spacing: 0) {
-            Text(percent.map { $0 == 0 ? "100%" : String(format: "%.0f%%", $0) } ?? "—")
+            Text(percent.map { String(format: "%.0f%%", $0) } ?? "—")
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundStyle(color.opacity(0.95))
                 .monospacedDigit()
