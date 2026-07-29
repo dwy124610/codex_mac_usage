@@ -122,7 +122,7 @@ final class NotchController {
         let visible = screen.visibleFrame
         let full = screen.frame
         let topY = full.maxY - size.height - 1
-        let x = full.midX - size.width / 2
+        let x = visible.maxX - size.width - 8
         let clampedX = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
         return NSRect(x: clampedX, y: topY, width: size.width, height: size.height)
     }
