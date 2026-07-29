@@ -5,7 +5,7 @@ public enum QuotaWindowKind: String, Codable, Sendable, CaseIterable {
     case weekly
 }
 
-public struct QuotaWindow: Equatable, Sendable {
+public struct QuotaWindow: Codable, Equatable, Sendable {
     public var kind: QuotaWindowKind
     public var usedPercent: Double
     public var resetsAt: Date?

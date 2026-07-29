@@ -10,8 +10,14 @@ public struct TelemetryEngine: Sendable {
     }
 
     public func poll(now: Date = Date()) -> IslandSnapshot {
-        let (quota, quotaHealth) = QuotaCollector.read(fileURL: paths.codexBarHistory, now: now)
         let (usage, minuteUsage, hourSummary, tokensHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
+        let (historyQuota, historyQuotaHealth) = QuotaCollector.read(
+            fileURL: paths.codexBarHistory,
+            now: now
+        )
+        let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
+        let quota = sessionQuota ?? historyQuota
+        let quotaHealth = sessionQuotaHealth ?? historyQuotaHealth
         let (tasks, tasksHealth) = TasksCollector.collect(cliURL: paths.codexBarCLI, now: now)
         return IslandSnapshot(
             observedAt: now,
@@ -25,9 +31,15 @@ public struct TelemetryEngine: Sendable {
     }
 
     public func pollSource(now: Date = Date()) -> SourceSnapshot {
-        let (quota, quotaHealth) = QuotaCollector.read(fileURL: paths.codexBarHistory, now: now)
         let (usage, minuteUsage, hourSummary, tokensHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
         let usageStatistics = tokens.statistics(now: now)
+        let (historyQuota, historyQuotaHealth) = QuotaCollector.read(
+            fileURL: paths.codexBarHistory,
+            now: now
+        )
+        let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
+        let quota = sessionQuota ?? historyQuota
+        let quotaHealth = sessionQuotaHealth ?? historyQuotaHealth
         let (tasks, tasksHealth) = TasksCollector.collect(cliURL: paths.codexBarCLI, now: now)
         return SourceSnapshot(
             source: .codex,

@@ -12,6 +12,11 @@ public struct TokenEvent: Codable, Equatable, Sendable {
 }
 
 public final class TokensCollector: @unchecked Sendable {
+    private struct QuotaEvent: Codable {
+        var capturedAt: Date
+        var window: QuotaWindow
+    }
+
     private struct Counters: Codable, Equatable {
         var input: Int64 = 0
         var cached: Int64 = 0
@@ -47,6 +52,7 @@ public final class TokensCollector: @unchecked Sendable {
 
     private var fileStates: [String: FileState] = [:]
     private var events: [TokenEvent] = []
+    private var quotaEvents: [QuotaWindowKind: QuotaEvent] = [:]
     private let maxLineBytes = 1_048_576
     private let indexURL: URL?
     public private(set) var loadedPersistentIndex = false
@@ -55,9 +61,12 @@ public final class TokensCollector: @unchecked Sendable {
         var version: Int
         var fileStates: [String: FileState]
         var events: [TokenEvent]
+        var quotaEvents: [QuotaWindowKind: QuotaEvent]?
     }
 
-    private static let tokenSemanticsVersion = 2
+    // Version 3 adds persisted session rate-limit snapshots. Rebuild once so an
+    // existing v2 index cannot hide quota events that were already read.
+    private static let tokenSemanticsVersion = 3
 
     public init(indexURL: URL? = nil) {
         self.indexURL = indexURL
@@ -69,6 +78,7 @@ public final class TokensCollector: @unchecked Sendable {
         else { return }
         fileStates = persisted.fileStates
         events = persisted.events
+        quotaEvents = persisted.quotaEvents ?? [:]
         loadedPersistentIndex = true
     }
 
@@ -88,7 +98,8 @@ public final class TokensCollector: @unchecked Sendable {
             PersistedIndex(
                 version: Self.tokenSemanticsVersion,
                 fileStates: fileStates,
-                events: events
+                events: events,
+                quotaEvents: quotaEvents
             )
         )
         try data.write(to: indexURL, options: .atomic)
@@ -169,6 +180,31 @@ public final class TokensCollector: @unchecked Sendable {
             totalTokens: input + output,
             estimatedUSD: usd,
             costPartial: partial
+        )
+    }
+
+    public func latestQuota(
+        now: Date = Date()
+    ) -> (QuotaSnapshot?, CollectorHealth?) {
+        let current = quotaEvents.values
+            .filter {
+                $0.capturedAt <= now
+                    && ($0.window.resetsAt.map { $0 > now } ?? false)
+            }
+            .sorted { $0.window.kind.rawValue < $1.window.kind.rawValue }
+        guard current.contains(where: { $0.window.kind == .weekly }) else {
+            return (nil, nil)
+        }
+        let newestCapture = current.map(\.capturedAt).max() ?? .distantPast
+        let isFresh = now.timeIntervalSince(newestCapture) <= QuotaCollector.freshness
+        return (
+            QuotaSnapshot(windows: current.map(\.window)),
+            CollectorHealth(
+                collector: .quota,
+                status: isFresh ? .ok : .error,
+                checkedAt: now,
+                errorCode: isFresh ? nil : .sourceUnavailable
+            )
         )
     }
 
@@ -402,6 +438,13 @@ public final class TokensCollector: @unchecked Sendable {
 
         if type == "event_msg",
            let payload = obj["payload"] as? [String: Any],
+           (payload["type"] as? String) == "token_count",
+           let timestamp = ISO8601Parsing.date(from: (obj["timestamp"] as? String) ?? "") {
+            ingestQuota(payload: payload, timestamp: timestamp)
+        }
+
+        if type == "event_msg",
+           let payload = obj["payload"] as? [String: Any],
            (payload["type"] as? String) == "thread_settings_applied" {
             if state.bootstrapReplay {
                 // Copied parent/subagent history can contain its own settings markers.
@@ -514,6 +557,72 @@ public final class TokensCollector: @unchecked Sendable {
                 state: &state,
                 now: now
             )
+        }
+    }
+
+    private func ingestQuota(payload: [String: Any], timestamp: Date) {
+        guard let limits = payload["rate_limits"] as? [String: Any] else { return }
+        for key in ["primary", "secondary"] {
+            guard
+                let raw = limits[key] as? [String: Any],
+                let minutes = intValue(raw["window_minutes"]),
+                let kind = quotaKind(windowMinutes: minutes),
+                let percent = doubleValue(raw["used_percent"]),
+                percent >= 0,
+                percent <= 100,
+                let resetSeconds = doubleValue(raw["resets_at"])
+            else { continue }
+
+            if let previous = quotaEvents[kind], previous.capturedAt >= timestamp {
+                continue
+            }
+            quotaEvents[kind] = QuotaEvent(
+                capturedAt: timestamp,
+                window: QuotaWindow(
+                    kind: kind,
+                    usedPercent: percent,
+                    resetsAt: Date(timeIntervalSince1970: resetSeconds)
+                )
+            )
+        }
+    }
+
+    private func quotaKind(windowMinutes: Int) -> QuotaWindowKind? {
+        switch windowMinutes {
+        case 300:
+            return .fiveHour
+        case 10_080:
+            return .weekly
+        default:
+            return nil
+        }
+    }
+
+    private func intValue(_ raw: Any?) -> Int? {
+        switch raw {
+        case let value as Int:
+            return value
+        case let value as NSNumber:
+            return value.intValue
+        case let value as String:
+            return Int(value)
+        default:
+            return nil
+        }
+    }
+
+    private func doubleValue(_ raw: Any?) -> Double? {
+        switch raw {
+        case let value as Double:
+            return value
+        case let value as Int:
+            return Double(value)
+        case let value as NSNumber:
+            return value.doubleValue
+        case let value as String:
+            return Double(value)
+        default:
+            return nil
         }
     }
 

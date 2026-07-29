@@ -59,6 +59,44 @@ struct CodexIslandSmoke {
             "non-expired stale weekly reset retained"
         )
         n += check(health2.errorCode == .sourceUnavailable, "stale health code")
+
+        let liveTokens = TokensCollector()
+        let liveSession = """
+        {"timestamp":"2026-07-27T11:59:30Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"total_tokens":12},"last_token_usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"total_tokens":12}},"rate_limits":{"limit_id":"codex","primary":{"used_percent":12.0,"window_minutes":10080,"resets_at":1785672000},"secondary":null}}}
+        """
+        do {
+            try liveTokens.ingestJSONL(data: Data(liveSession.utf8), now: now)
+        } catch {
+            return n + check(false, "ingest live Codex quota fixture \(error)")
+        }
+        let (liveQuota, liveHealth) = liveTokens.latestQuota(now: now)
+        n += check(liveQuota?.percent(for: .weekly) == 12, "live Codex session quota wins")
+        n += check(liveHealth?.status == .ok, "live Codex session quota health")
+        let quotaDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(
+                at: quotaDirectory,
+                withIntermediateDirectories: true
+            )
+            let historyURL = quotaDirectory.appendingPathComponent("codex.json")
+            try Data(stale.utf8).write(to: historyURL)
+            let source = TelemetryEngine(
+                paths: AppPaths(
+                    codexBarHistory: historyURL,
+                    codexHome: quotaDirectory.appendingPathComponent("codex"),
+                    codexBarCLI: quotaDirectory.appendingPathComponent("missing-cli")
+                ),
+                tokens: liveTokens
+            ).pollSource(now: now)
+            n += check(
+                source.quota?.percent(for: .weekly) == 12,
+                "telemetry prefers live session quota over stale history"
+            )
+        } catch {
+            n += check(false, "create live Codex quota precedence fixture \(error)")
+        }
+        try? FileManager.default.removeItem(at: quotaDirectory)
         print("quota fixtures ok")
         return n
     }
@@ -1261,10 +1299,18 @@ struct CodexIslandSmoke {
         let tokens = TokensCollector(indexURL: TokensCollector.defaultIndexURL())
         let hadTokenIndex = tokens.loadedPersistentIndex
         let (usage, minutes, summary, tokHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
+        let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
         let elapsed = Date().timeIntervalSince(started)
         let activeMinutes = minutes.filter { $0.totalTokens > 0 }.count
+        let sessionQuotaStatus = sessionQuotaHealth?.status.rawValue ?? "missing"
+        let sessionQuotaWindows = sessionQuota?.windows.map {
+            "\($0.kind.rawValue):\($0.usedPercent)"
+        } ?? []
         print(
             "live tokens health=\(tokHealth.status.rawValue) total=\(usage.totalTokens) input=\(usage.inputTokens) cached=\(usage.cachedInputTokens) output=\(usage.outputTokens) cost=\(String(format: "%.6f", usage.estimatedUSD)) hourTotal=\(summary.totalTokens) hour=\(summary.caption) minutePoints=\(minutes.count) activeMinutes=\(activeMinutes) elapsed=\(String(format: "%.1f", elapsed))s"
+        )
+        print(
+            "live session quota health=\(sessionQuotaStatus) windows=\(sessionQuotaWindows)"
         )
         n += check(tokHealth.status == .ok, "live tokens collect")
         n += check(minutes.count == 60, "live minute series length")
