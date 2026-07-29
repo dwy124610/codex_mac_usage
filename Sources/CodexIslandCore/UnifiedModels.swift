@@ -273,6 +273,74 @@ public struct SourceSnapshot: Equatable, Sendable {
         self.tasks = tasks
         self.health = health
     }
+
+    public static func mergeSameSource(
+        _ snapshots: [SourceSnapshot],
+        now: Date
+    ) -> SourceSnapshot? {
+        guard let first = snapshots.first,
+              snapshots.allSatisfy({ $0.source == first.source })
+        else { return nil }
+
+        let rolling = snapshots.reduce(RollingUsage.empty(now: now)) { partial, snapshot in
+            RollingUsage(
+                windowStart: min(partial.windowStart, snapshot.rollingUsage.windowStart),
+                windowEnd: max(partial.windowEnd, snapshot.rollingUsage.windowEnd),
+                inputTokens: partial.inputTokens + snapshot.rollingUsage.inputTokens,
+                cachedInputTokens: partial.cachedInputTokens + snapshot.rollingUsage.cachedInputTokens,
+                outputTokens: partial.outputTokens + snapshot.rollingUsage.outputTokens,
+                totalTokens: partial.totalTokens + snapshot.rollingUsage.totalTokens,
+                estimatedUSD: partial.estimatedUSD + snapshot.rollingUsage.estimatedUSD,
+                costPartial: partial.costPartial || snapshot.rollingUsage.costPartial
+            )
+        }
+
+        var minuteBuckets: [Date: MinuteUsagePoint] = [:]
+        for point in snapshots.flatMap(\.minuteUsage) {
+            let previous = minuteBuckets[point.minuteStart]
+            minuteBuckets[point.minuteStart] = MinuteUsagePoint(
+                minuteStart: point.minuteStart,
+                totalTokens: (previous?.totalTokens ?? 0) + point.totalTokens,
+                estimatedUSD: (previous?.estimatedUSD ?? 0) + point.estimatedUSD,
+                costPartial: (previous?.costPartial ?? false) || point.costPartial
+            )
+        }
+
+        var tasksByID: [String: IslandTask] = [:]
+        for task in snapshots.flatMap(\.tasks) {
+            if let existing = tasksByID[task.id],
+               existing.lastActivityAt >= task.lastActivityAt {
+                continue
+            }
+            tasksByID[task.id] = task
+        }
+
+        let hourTotal = snapshots.reduce(Int64(0)) { $0 + $1.hourSummary.totalTokens }
+        let hourCost = snapshots.reduce(0.0) { $0 + $1.hourSummary.estimatedUSD }
+
+        return SourceSnapshot(
+            source: first.source,
+            quota: snapshots.compactMap(\.quota).first(where: { !$0.windows.isEmpty }),
+            rollingUsage: rolling,
+            minuteUsage: minuteBuckets.keys.sorted().compactMap { minuteBuckets[$0] },
+            hourSummary: HourUsageSummary(
+                totalTokens: hourTotal,
+                estimatedUSD: hourCost,
+                costPartial: snapshots.contains { $0.hourSummary.costPartial },
+                modelShares: []
+            ),
+            usageStatistics: SourceUsageStatistics.merge(
+                snapshots.map(\.usageStatistics)
+            ),
+            tasks: tasksByID.values.sorted {
+                if $0.lastActivityAt != $1.lastActivityAt {
+                    return $0.lastActivityAt > $1.lastActivityAt
+                }
+                return $0.id < $1.id
+            },
+            health: snapshots.flatMap(\.health)
+        )
+    }
 }
 
 public struct UsageChartSeries: Equatable, Identifiable, Sendable {

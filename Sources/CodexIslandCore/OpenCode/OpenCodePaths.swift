@@ -4,6 +4,14 @@ public enum OpenCodePaths {
     public static let cliTimeout: TimeInterval = 3
     public static let maxStdoutBytes = 64_1024
 
+    public static func executorDatabasePath(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        homeDirectory.appendingPathComponent(
+            ".local/share/codex-opencode-local/opencode/opencode.db"
+        )
+    }
+
     public static func discover(
         userDefined path: String? = nil,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,

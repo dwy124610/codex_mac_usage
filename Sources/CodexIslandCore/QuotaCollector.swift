@@ -52,7 +52,7 @@ public enum QuotaCollector {
             return (QuotaSnapshot(), errorHealth)
         }
 
-        let windows = currentWindows(from: windowsRaw, now: now)
+        let windows = currentWindows(from: windowsRaw, now: now, maximumAge: freshness)
         let hasWeekly = windows.contains(where: { $0.kind == .weekly })
         if hasWeekly {
             return (
@@ -60,8 +60,12 @@ public enum QuotaCollector {
                 CollectorHealth(collector: .quota, status: .ok, checkedAt: now)
             )
         }
+        // The history file is only refreshed while CodexBar is running. A cold launch of
+        // Codex Island must still show the reset date from a non-expired window, while
+        // keeping error health so callers know that the percentage itself is stale.
+        let nonExpiredWindows = currentWindows(from: windowsRaw, now: now, maximumAge: nil)
         return (
-            QuotaSnapshot(windows: windows),
+            QuotaSnapshot(windows: nonExpiredWindows),
             CollectorHealth(
                 collector: .quota,
                 status: .error,
@@ -105,7 +109,11 @@ public enum QuotaCollector {
         return bestKey
     }
 
-    private static func currentWindows(from windowsRaw: [[String: Any]], now: Date) -> [QuotaWindow] {
+    private static func currentWindows(
+        from windowsRaw: [[String: Any]],
+        now: Date,
+        maximumAge: TimeInterval?
+    ) -> [QuotaWindow] {
         var best: [QuotaWindowKind: (captured: Date, percent: Double, resets: Date)] = [:]
 
         for window in windowsRaw {
@@ -123,9 +131,11 @@ public enum QuotaCollector {
                     captured <= now,
                     let percent = doubleValue(entry["usedPercent"]),
                     percent >= 0, percent <= 100,
-                    now.timeIntervalSince(captured) <= freshness,
                     resets > now
                 else { continue }
+                if let maximumAge, now.timeIntervalSince(captured) > maximumAge {
+                    continue
+                }
 
                 if let existing = best[kind] {
                     if captured > existing.captured {

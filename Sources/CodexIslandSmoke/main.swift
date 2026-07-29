@@ -9,12 +9,14 @@ struct CodexIslandSmoke {
         failures += runOpenCodeQuotaTests()
         failures += runOpenCodePathTests()
         failures += runOpenCodeCorruptionTests()
+        failures += runSameSourceMergeTests()
         failures += runTokenTests()
         failures += runUsageStatisticsTests()
         failures += runPresentationModelTests()
         failures += runTokenIndexTests()
         failures += runTaskTests()
         failures += runGrokTasksTests()
+        failures += runGrokLocalUsageTests()
         failures += runUnifiedSnapshotTests()
         failures += runOpenCodePaginationTests()
         failures += await runUsageCoordinatorEnablementTests()
@@ -51,7 +53,11 @@ struct CodexIslandSmoke {
         {"version":1,"preferredAccountKey":"a","accounts":{"a":[{"name":"weekly","windowMinutes":10080,"entries":[{"capturedAt":"2026-07-27T11:00:00Z","resetsAt":"2026-08-02T12:00:00Z","usedPercent":10}]}]}}
         """
         let (snap2, health2) = QuotaCollector.parse(data: Data(stale.utf8), now: now)
-        n += check(snap2.windows.isEmpty, "stale windows dropped")
+        n += check(snap2.percent(for: .weekly) == 10, "stale quota percent retained")
+        n += check(
+            snap2.resetsAt(for: .weekly) == ISO8601Parsing.date(from: "2026-08-02T12:00:00Z"),
+            "non-expired stale weekly reset retained"
+        )
         n += check(health2.errorCode == .sourceUnavailable, "stale health code")
         print("quota fixtures ok")
         return n
@@ -138,6 +144,13 @@ struct CodexIslandSmoke {
         )
         n += check(discovered == localDB, "standard OpenCode DB wins path discovery")
         n += check(cliCalls == 0, "standard OpenCode DB avoids CLI process")
+        n += check(
+            OpenCodePaths.executorDatabasePath(homeDirectory: home)
+                == home.appendingPathComponent(
+                    ".local/share/codex-opencode-local/opencode/opencode.db"
+                ),
+            "isolated OpenCode executor DB path"
+        )
         for (url, expected) in fixtures {
             let actual = try? Data(contentsOf: url)
             n += check(actual == expected, "path discovery leaves \(url.lastPathComponent) unchanged")
@@ -164,6 +177,72 @@ struct CodexIslandSmoke {
         n += check(fallback == cliDB, "OpenCode CLI is final path fallback")
         n += check(cliCalls == 1, "OpenCode CLI fallback called exactly once")
         print("OpenCode path fixtures ok")
+        return n
+    }
+
+    static func runSameSourceMergeTests() -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-07-29T02:00:00Z")!
+        let minute = now.addingTimeInterval(-60)
+        let firstTask = IslandTask(
+            id: "shared",
+            title: "旧标题",
+            startedAt: now.addingTimeInterval(-120),
+            lastActivityAt: now.addingTimeInterval(-90),
+            source: .opencode
+        )
+        let newerTask = IslandTask(
+            id: "shared",
+            title: "新标题",
+            startedAt: now.addingTimeInterval(-120),
+            lastActivityAt: now.addingTimeInterval(-30),
+            source: .opencode
+        )
+        let first = SourceSnapshot(
+            source: .opencode,
+            rollingUsage: RollingUsage(
+                windowStart: now.addingTimeInterval(-86_400),
+                windowEnd: now,
+                inputTokens: 10,
+                totalTokens: 10
+            ),
+            minuteUsage: [MinuteUsagePoint(minuteStart: minute, totalTokens: 10)],
+            hourSummary: HourUsageSummary(totalTokens: 10),
+            usageStatistics: SourceUsageStatistics(
+                today: UsageMetrics(freshInputTokens: 10),
+                lastHour: UsageMetrics(freshInputTokens: 10),
+                last24Hours: UsageMetrics(freshInputTokens: 10)
+            ),
+            tasks: [firstTask],
+            health: [CollectorHealth(collector: .tokens, status: .ok, checkedAt: now)]
+        )
+        let second = SourceSnapshot(
+            source: .opencode,
+            rollingUsage: RollingUsage(
+                windowStart: now.addingTimeInterval(-86_400),
+                windowEnd: now,
+                cachedInputTokens: 20,
+                totalTokens: 20
+            ),
+            minuteUsage: [MinuteUsagePoint(minuteStart: minute, totalTokens: 20)],
+            hourSummary: HourUsageSummary(totalTokens: 20),
+            usageStatistics: SourceUsageStatistics(
+                today: UsageMetrics(cacheReadTokens: 20),
+                lastHour: UsageMetrics(cacheReadTokens: 20),
+                last24Hours: UsageMetrics(cacheReadTokens: 20)
+            ),
+            tasks: [newerTask],
+            health: [CollectorHealth(collector: .tokens, status: .ok, checkedAt: now)]
+        )
+        guard let merged = SourceSnapshot.mergeSameSource([first, second], now: now) else {
+            return check(false, "same-source snapshots merge")
+        }
+        n += check(merged.rollingUsage.totalTokens == 30, "same-source rolling usage summed")
+        n += check(merged.usageStatistics.today.totalTokens == 30, "same-source today usage summed")
+        n += check(merged.minuteUsage.first?.totalTokens == 30, "same-source minute usage summed")
+        n += check(merged.tasks.count == 1, "same-source duplicate tasks removed")
+        n += check(merged.tasks.first?.title == "新标题", "same-source newest task retained")
+        print("same-source merge fixtures ok")
         return n
     }
 
@@ -910,6 +989,75 @@ struct CodexIslandSmoke {
         await coordinator.setGrokEnabled(false)
         let grokDisabled = await coordinator.collect(now: now)
         n += check(grokDisabled.sources[.grok] == nil, "disabled Grok source omitted")
+
+        let mergeDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(
+                at: mergeDirectory,
+                withIntermediateDirectories: true
+            )
+        } catch {
+            return n + check(false, "create OpenCode coordinator fixture directory \(error)")
+        }
+        defer { try? FileManager.default.removeItem(at: mergeDirectory) }
+        let primaryDB = mergeDirectory.appendingPathComponent("primary.db")
+        let supplementalDB = mergeDirectory.appendingPathComponent("supplemental.db")
+        let aggregateNow = Date()
+        let aggregateMS = Int64(aggregateNow.timeIntervalSince1970 * 1_000)
+        func fixtureSQL(session: String, message: String) -> String {
+            """
+            CREATE TABLE session (
+              id TEXT PRIMARY KEY, parent_id TEXT, title TEXT NOT NULL,
+              cost REAL DEFAULT 0 NOT NULL, tokens_input INTEGER DEFAULT 0 NOT NULL,
+              tokens_output INTEGER DEFAULT 0 NOT NULL,
+              tokens_reasoning INTEGER DEFAULT 0 NOT NULL,
+              tokens_cache_read INTEGER DEFAULT 0 NOT NULL,
+              time_created INTEGER NOT NULL
+            );
+            CREATE TABLE message (
+              id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
+              time_created INTEGER NOT NULL, data TEXT NOT NULL
+            );
+            INSERT INTO session (id, title, time_created)
+              VALUES ('\(session)', '\(session)', \(aggregateMS - 1_000));
+            INSERT INTO message VALUES (
+              '\(message)', '\(session)', \(aggregateMS - 500),
+              '{"role":"assistant","tokens":{"input":10,"output":2,"reasoning":0,"cache":{"read":0,"write":0}},"modelID":"fixture","providerID":"fixture","time":{"created":\(aggregateMS - 500),"completed":\(aggregateMS - 400)}}'
+            );
+            """
+        }
+        do {
+            try runSQLite(
+                databaseURL: primaryDB,
+                sql: fixtureSQL(session: "primary", message: "primary-message")
+            )
+            try runSQLite(
+                databaseURL: supplementalDB,
+                sql: fixtureSQL(session: "supplemental", message: "supplemental-message")
+            )
+        } catch {
+            return n + check(false, "create OpenCode coordinator fixtures \(error)")
+        }
+        let primaryCollector = OpenCodeCollector()
+        n += check(
+            primaryCollector.openDatabase(userDefinedPath: primaryDB.path),
+            "open primary OpenCode coordinator fixture"
+        )
+        let aggregateCoordinator = UsageCoordinator(
+            paths: paths,
+            tokens: TokensCollector(),
+            openCodeCollector: primaryCollector,
+            openCodeEnabled: true,
+            grokEnabled: false,
+            supplementalOpenCodeCollector: OpenCodeCollector(),
+            supplementalOpenCodeDBPath: supplementalDB.path
+        )
+        let aggregated = await aggregateCoordinator.collect(now: aggregateNow)
+        n += check(
+            aggregated.sources[.opencode]?.usageStatistics.today.totalTokens == 24,
+            "coordinator aggregates shared and isolated OpenCode databases"
+        )
         print("usage coordinator enablement fixtures ok")
         return n
     }
@@ -937,6 +1085,31 @@ struct CodexIslandSmoke {
         let (deadTasks, _) = GrokTasksCollector.parse(data: Data(deadJSON.utf8), now: now)
         n += check(deadTasks.isEmpty, "dead Grok pid ignored")
         print("Grok task fixtures ok")
+        return n
+    }
+
+    static func runGrokLocalUsageTests() -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-07-29T02:00:00Z")!
+        let jsonl = """
+        {"ts":"2026-07-29T01:40:30.831Z","src":"shell","sid":"one","msg":"shell.turn.inference_done","ctx":{"prompt_tokens":100,"cached_prompt_tokens":60,"completion_tokens":30,"reasoning_tokens":10}}
+        {"ts":"2026-07-29T00:30:00.000Z","src":"shell","sid":"two","msg":"shell.turn.inference_done","ctx":{"prompt_tokens":50,"cached_prompt_tokens":0,"completion_tokens":20,"reasoning_tokens":0}}
+        {"ts":"2026-07-27T00:00:00.000Z","src":"shell","sid":"old","msg":"shell.turn.inference_done","ctx":{"prompt_tokens":999,"cached_prompt_tokens":0,"completion_tokens":1,"reasoning_tokens":0}}
+        {"ts":"2026-07-29T01:45:00.000Z","src":"shell","msg":"unrelated","ctx":{"prompt_tokens":999}}
+        """
+        guard let usage = GrokLocalUsageParser.parse(data: Data(jsonl.utf8), now: now) else {
+            return check(false, "Grok local usage parses")
+        }
+        n += check(usage.statistics.today.totalTokens == 200, "Grok local today tokens")
+        n += check(usage.statistics.last24Hours.totalTokens == 200, "Grok local 24h tokens")
+        n += check(usage.statistics.lastHour.totalTokens == 130, "Grok local hour tokens")
+        n += check(usage.statistics.today.freshInputTokens == 90, "Grok fresh prompt tokens")
+        n += check(usage.statistics.today.cacheReadTokens == 60, "Grok cached prompt tokens")
+        n += check(usage.statistics.today.outputTokens == 40, "Grok output excludes reasoning")
+        n += check(usage.statistics.today.reasoningTokens == 10, "Grok reasoning tokens")
+        n += check(usage.statistics.today.requestCount == 2, "Grok inference request count")
+        n += check(usage.minuteUsage.reduce(0) { $0 + $1.totalTokens } == 130, "Grok minute series")
+        print("Grok local usage fixtures ok")
         return n
     }
 

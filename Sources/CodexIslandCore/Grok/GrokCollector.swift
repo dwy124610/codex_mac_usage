@@ -102,6 +102,10 @@ public actor GrokCollector {
             cachedUsage = built
             return built
         } catch {
+            if let local = Self.loadLocalUsage(now: now) {
+                cachedUsage = local
+                return local
+            }
             if let cachedUsage { return cachedUsage }
             let empty = CachedUsage(
                 statistics: .empty,
@@ -118,6 +122,27 @@ public actor GrokCollector {
             cachedUsage = empty
             return empty
         }
+    }
+
+    private static func loadLocalUsage(now: Date) -> CachedUsage? {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".grok/logs/unified.jsonl")
+        guard
+            let data = try? Data(contentsOf: url),
+            let usage = GrokLocalUsageParser.parse(data: data, now: now)
+        else { return nil }
+
+        return CachedUsage(
+            statistics: usage.statistics,
+            rolling: usage.rollingUsage,
+            minutes: usage.minuteUsage,
+            hourSummary: usage.hourSummary,
+            health: CollectorHealth(
+                collector: .tokens,
+                status: .ok,
+                checkedAt: now
+            )
+        )
     }
 
     private static func buildUsage(from snap: GatewayUsageSnapshot, now: Date) -> CachedUsage {

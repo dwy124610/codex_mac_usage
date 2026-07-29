@@ -3,10 +3,12 @@ import Foundation
 public actor UsageCoordinator {
     public let codexEngine: TelemetryEngine
     public let openCodeCollector: OpenCodeCollector
+    public let supplementalOpenCodeCollector: OpenCodeCollector?
     public let openCodeQuotaCollector: OpenCodeQuotaCollector
     public let grokCollector: GrokCollector
     public var openCodeEnabled: Bool
     public var openCodeDBPath: String?
+    public var supplementalOpenCodeDBPath: String?
     public var grokEnabled: Bool
 
     public init(
@@ -16,15 +18,21 @@ public actor UsageCoordinator {
         openCodeQuotaCollector: OpenCodeQuotaCollector? = nil,
         grokCollector: GrokCollector = GrokCollector(),
         openCodeEnabled: Bool = true,
-        grokEnabled: Bool = true
+        grokEnabled: Bool = true,
+        supplementalOpenCodeCollector: OpenCodeCollector? = OpenCodeCollector(
+            queue: DispatchQueue(label: "opencode.collector.executor", qos: .utility)
+        ),
+        supplementalOpenCodeDBPath: String? = OpenCodePaths.executorDatabasePath().path
     ) {
         self.codexEngine = TelemetryEngine(paths: paths, tokens: tokens)
         self.openCodeCollector = openCodeCollector
+        self.supplementalOpenCodeCollector = supplementalOpenCodeCollector
         self.openCodeQuotaCollector = openCodeQuotaCollector
             ?? OpenCodeQuotaCollector(cliURL: paths.codexBarCLI)
         self.grokCollector = grokCollector
         self.openCodeEnabled = openCodeEnabled
         self.grokEnabled = grokEnabled
+        self.supplementalOpenCodeDBPath = supplementalOpenCodeDBPath
     }
 
     public func collect(now: Date) async -> UnifiedSnapshot {
@@ -36,7 +44,32 @@ public actor UsageCoordinator {
             if openCodeCollector.dbPath == nil {
                 _ = openCodeCollector.openDatabase(userDefinedPath: openCodeDBPath)
             }
-            var snapshot = openCodeCollector.snapshot(now: now)
+            var snapshots = [openCodeCollector.snapshot(now: now)]
+            if
+                let supplementalOpenCodeCollector,
+                let path = supplementalOpenCodeDBPath,
+                !path.isEmpty
+            {
+                let supplementalURL = URL(fileURLWithPath: path).standardizedFileURL
+                let primaryURL = openCodeCollector.dbPath?.standardizedFileURL
+                if
+                    primaryURL != supplementalURL,
+                    FileManager.default.isReadableFile(atPath: supplementalURL.path)
+                {
+                    if supplementalOpenCodeCollector.dbPath?.standardizedFileURL
+                        != supplementalURL
+                    {
+                        _ = supplementalOpenCodeCollector.openDatabase(
+                            userDefinedPath: supplementalURL.path
+                        )
+                    }
+                    snapshots.append(
+                        supplementalOpenCodeCollector.snapshot(now: now)
+                    )
+                }
+            }
+            var snapshot = SourceSnapshot.mergeSameSource(snapshots, now: now)
+                ?? snapshots[0]
             let (quota, quotaHealth) = await quotaResult
             snapshot.quota = quota
             snapshot.health.removeAll { $0.collector == .quota }
