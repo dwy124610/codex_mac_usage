@@ -34,6 +34,10 @@ public final class OpenCodeSQLite: @unchecked Sendable {
         dbURL = url
         applyPragmas()
         schema = OpenCodeSchema.probe(db: handle)
+        guard schema.level >= .summaryOnly else {
+            close()
+            return false
+        }
         return true
     }
 
@@ -260,19 +264,40 @@ public final class OpenCodeSQLite: @unchecked Sendable {
     private func queryRows<T>(_ sql: String, bind: (OpaquePointer) -> Void, extract: (OpaquePointer, Int) -> T?) -> [T] {
         guard let db else { return [] }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
-              let stmt else { return [] }
-        defer { sqlite3_finalize(stmt) }
+        let prepareResult = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepareResult == SQLITE_OK, let stmt else {
+            if let stmt {
+                sqlite3_finalize(stmt)
+            }
+            invalidateConnectionIfTerminalError(prepareResult)
+            return []
+        }
         bind(stmt)
         var results: [T] = []
         var idx = 0
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        var stepResult = sqlite3_step(stmt)
+        while stepResult == SQLITE_ROW {
             if let row = extract(stmt, idx) {
                 results.append(row)
             }
             idx += 1
+            stepResult = sqlite3_step(stmt)
+        }
+        sqlite3_finalize(stmt)
+        if stepResult != SQLITE_DONE {
+            invalidateConnectionIfTerminalError(stepResult)
         }
         return results
+    }
+
+    private func invalidateConnectionIfTerminalError(_ result: Int32) {
+        let primaryResult = result & 0xff
+        guard
+            primaryResult == SQLITE_CORRUPT
+                || primaryResult == SQLITE_NOTADB
+                || primaryResult == SQLITE_IOERR
+        else { return }
+        close()
     }
 
     private func cstr(at stmt: OpaquePointer, idx: Int32) -> String {

@@ -42,10 +42,17 @@ public final class OpenCodeCollector: @unchecked Sendable {
         enabled = true
         let ok = sqlite.open(url: url)
         schema = sqlite.schema
-        if ok {
-            rebuildFull24h(now: Date())
+        guard ok else {
+            enabled = false
+            return false
         }
-        return ok
+        rebuildFull24h(now: Date())
+        schema = sqlite.schema
+        if sqlite.db == nil {
+            enabled = false
+            return false
+        }
+        return true
     }
 
     public func reopenIfNeeded(now: Date) {
@@ -64,6 +71,10 @@ public final class OpenCodeCollector: @unchecked Sendable {
         }
         reopenIfNeeded(now: now)
         incrementalCollect(now: now)
+        guard sqlite.db != nil else {
+            schema = sqlite.schema
+            return emptySnapshot(now: now, error: .sourceUnavailable)
+        }
 
         if events.isEmpty {
             rebuildFull24h(now: now)
@@ -77,12 +88,20 @@ public final class OpenCodeCollector: @unchecked Sendable {
         }
 
         pruneEvents(now: now)
+        guard sqlite.db != nil else {
+            schema = sqlite.schema
+            return emptySnapshot(now: now, error: .sourceUnavailable)
+        }
 
         let (rolling, _) = aggregateRolling(now: now)
         let minutes = minuteSeries(now: now, minutes: 60)
         let summary = hourSummary(now: now, minutes: 60)
         let usageStatistics = statistics(now: now)
         let tasks = resolveTasks(now: now)
+        guard sqlite.db != nil else {
+            schema = sqlite.schema
+            return emptySnapshot(now: now, error: .sourceUnavailable)
+        }
 
         let health: CollectorHealth
         if schema.level >= .v1 || !events.isEmpty {

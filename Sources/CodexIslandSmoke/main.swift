@@ -7,6 +7,8 @@ struct CodexIslandSmoke {
         var failures = 0
         failures += runQuotaTests()
         failures += runOpenCodeQuotaTests()
+        failures += runOpenCodePathTests()
+        failures += runOpenCodeCorruptionTests()
         failures += runTokenTests()
         failures += runUsageStatisticsTests()
         failures += runPresentationModelTests()
@@ -87,6 +89,112 @@ struct CodexIslandSmoke {
         n += check(staleSnapshot.windows.isEmpty, "stale OpenCode quota dropped")
         n += check(staleHealth.errorCode == .sourceUnavailable, "stale OpenCode quota health")
         print("OpenCode quota fixtures ok")
+        return n
+    }
+
+    static func runOpenCodePathTests() -> Int {
+        var n = 0
+        let fileManager = FileManager.default
+        let home = fileManager.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dataDirectory = home.appendingPathComponent(
+            ".local/share/opencode",
+            isDirectory: true
+        )
+        do {
+            try fileManager.createDirectory(
+                at: dataDirectory,
+                withIntermediateDirectories: true
+            )
+        } catch {
+            return check(false, "create OpenCode path fixture directory \(error)")
+        }
+        defer { try? fileManager.removeItem(at: home) }
+
+        let localDB = dataDirectory.appendingPathComponent("opencode.db")
+        let fixtures: [URL: Data] = [
+            localDB: Data("local-main".utf8),
+            dataDirectory.appendingPathComponent("opencode.db-wal"): Data("local-wal".utf8),
+            dataDirectory.appendingPathComponent("opencode.db-shm"): Data("local-shm".utf8),
+            dataDirectory.appendingPathComponent("opencode.db.new"): Data("remote-main".utf8),
+            dataDirectory.appendingPathComponent("opencode.db-wal.new"): Data("remote-wal".utf8),
+            dataDirectory.appendingPathComponent("opencode.db-shm.new"): Data("remote-shm".utf8),
+        ]
+        do {
+            for (url, data) in fixtures {
+                try data.write(to: url)
+            }
+        } catch {
+            return check(false, "write OpenCode path fixtures \(error)")
+        }
+
+        var cliCalls = 0
+        let discovered = OpenCodePaths.discover(
+            homeDirectory: home,
+            cliResolver: {
+                cliCalls += 1
+                return nil
+            }
+        )
+        n += check(discovered == localDB, "standard OpenCode DB wins path discovery")
+        n += check(cliCalls == 0, "standard OpenCode DB avoids CLI process")
+        for (url, expected) in fixtures {
+            let actual = try? Data(contentsOf: url)
+            n += check(actual == expected, "path discovery leaves \(url.lastPathComponent) unchanged")
+        }
+
+        do {
+            try fileManager.removeItem(at: localDB)
+        } catch {
+            return n + check(false, "remove standard OpenCode path fixture \(error)")
+        }
+        let cliDB = home.appendingPathComponent("cli-opencode.db")
+        do {
+            try Data("cli-main".utf8).write(to: cliDB)
+        } catch {
+            return n + check(false, "write OpenCode CLI fixture \(error)")
+        }
+        let fallback = OpenCodePaths.discover(
+            homeDirectory: home,
+            cliResolver: {
+                cliCalls += 1
+                return cliDB
+            }
+        )
+        n += check(fallback == cliDB, "OpenCode CLI is final path fallback")
+        n += check(cliCalls == 1, "OpenCode CLI fallback called exactly once")
+        print("OpenCode path fixtures ok")
+        return n
+    }
+
+    static func runOpenCodeCorruptionTests() -> Int {
+        var n = 0
+        let fileManager = FileManager.default
+        let directory = fileManager.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let databaseURL = directory.appendingPathComponent("corrupt.db")
+        do {
+            try fileManager.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+            try Data("not a sqlite database".utf8).write(to: databaseURL)
+        } catch {
+            return check(false, "create corrupt OpenCode fixture \(error)")
+        }
+        defer { try? fileManager.removeItem(at: directory) }
+
+        let collector = OpenCodeCollector()
+        let opened = collector.openDatabase(userDefinedPath: databaseURL.path)
+        n += check(!opened, "corrupt OpenCode DB is rejected during open")
+        let snapshot = collector.snapshot(now: Date())
+        let tokenHealth = snapshot.health.first { $0.collector == .tokens }
+        n += check(tokenHealth?.status == .error, "corrupt OpenCode DB reports error health")
+        n += check(
+            tokenHealth?.errorCode == .sourceUnavailable,
+            "corrupt OpenCode DB reports source unavailable"
+        )
+        print("OpenCode corruption fixtures ok")
         return n
     }
 

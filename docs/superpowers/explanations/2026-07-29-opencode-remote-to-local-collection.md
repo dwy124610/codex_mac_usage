@@ -9,7 +9,10 @@
 - 这导致了跨平台或本地依赖问题，尤其是 macOS 环境中的 CodexIsland App。
 - 采集方式是手动或脚本化的：通过 SSH 拉取数据库文件，然后复制到本地。
 
-## 采集步骤（已完成）
+> **2026-07-29 纠正：** 下述 `.new*` 自动迁移方案会把新主库与旧 WAL/SHM 混用，
+> 已从 Codex Island 删除。本文保留为事故背景，不再是当前操作说明。
+
+## 历史采集步骤（已停用）
 
 1. **远程主机准备**：
    - 远程主机 `msg` (36.137.101.210) 上存在 OpenCode 数据库：`/root/.local/share/opencode/opencode.db`（以及 .shm 和 .wal 文件，用于 WAL 模式）。
@@ -21,12 +24,10 @@
      ```
    - 或通过工具复制为 .db.new 后缀的文件，避免覆盖主数据库。
 
-3. **迁移到主数据库**（已在 OpenCodePaths.swift 中实现）：
-   - OpenCodePaths.discover() 会自动调用 `migrateRemoteDBIfNeeded()`：
-     - 检查是否存在 `~/.local/share/opencode/opencode.db.new*`
-     - 复制到 `opencode.db`（和 .shm/.wal）
-     - 删除 .new* 文件
-     - 打印成功日志
+3. **迁移到主数据库**（已移除）：
+   - 旧实现曾由 `OpenCodePaths.discover()` 自动替换 `opencode.db` 和 sidecar。
+   - 该流程不是 SQLite 一致性快照，并会在目标 WAL/SHM 已存在时中途失败。
+   - 当前 Codex Island 不再迁移、复制或删除任何 OpenCode 数据库文件。
 
 4. **数据库验证**：
    - 使用 `sqlite3` 检查：
@@ -38,9 +39,10 @@
 ## 代码变更
 
 - **OpenCodePaths.swift**：
-  - 添加了 `migrateRemoteDBIfNeeded()` 方法，处理 .db.new 迁移。
-  - `discover()` 方法优先检查用户定义路径、CLI `opencode db path`（可选），然后默认路径。
-  - 远端服务器采集的 SSH 逻辑已从主路径移除，改为本地发现。
+  - `migrateRemoteDBIfNeeded()` 已删除。
+  - `discover()` 依次检查用户定义路径、标准本地路径，最后才回退到
+    `opencode db path`。
+  - 路径发现是只读操作，不修改 `.db`、WAL、SHM 或 `.new*`。
 
 - **OpenCodeServerClient.swift**：
   - 此文件保留用于历史兼容或未来扩展（如果需要通过 HTTP 服务器代理采集），但当前未被 Collector 使用。
@@ -53,11 +55,11 @@
 - **UsageCoordinator.swift** 等：
   - 设置切换通过 `setOpenCodeEnabled` 和数据库路径，全部本地化。
 
-## 后续验证与清理
+## 当前验证与清理
 
 - **清理旧数据**：
-  - 移除旧的本地大数据库（3.7GB），或归档。
-  - 删除 .new 文件以节省空间。
+  - 必须先停止使用目标库的 OpenCode 进程。
+  - 将主库、WAL、SHM 与残留 `.new*` 一起移动到可恢复目录；禁止在线覆盖。
 
 - **App 内验证**：
   - 打开 Codex Island Settings → OpenCode
@@ -78,11 +80,11 @@
 - **性能**：SQLite 本地查询更快，无网络延迟。
 - **易维护**：OpenCode 版本切换通过数据库 schema 自动适配（.v1 / .v2 / summaryOnly）。
 
-## 状态
+## 当前状态
 
-- 采集已完成，切换已生效。
-- 建议：更新 AGENTS.md 和 usage dashboard 文档，确认数据源为本地 OpenCode。
-- 如果需要保留远程 SSH 采集作为 fallback，可在 future improvement 中实现（见计划文件）。
+- OpenCode 数据源为本地 SQLite 只读采集。
+- Codex Island 不提供远端 DB 导入或自动迁移。
+- 需要远端数据时，应由独立离线工具生成一致性快照，不能接入应用启动路径。
 
 **参考**：
 - OpenCodePaths.swift (迁移逻辑)
