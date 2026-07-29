@@ -1,5 +1,7 @@
 .build/
 dist/
+.planning/
+.worktrees/
 .DS_Store
 *.xcodeproj
 xcuserdata/
