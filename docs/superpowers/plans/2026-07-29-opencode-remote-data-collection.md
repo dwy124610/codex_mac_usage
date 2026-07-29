@@ -27,13 +27,18 @@
 - The huge old local DB (3.7GB) can be archived or removed after switch to avoid bloat.
 - Verify in app: Settings toggle OpenCode data source, usage charts should now show data from remote.
 
-## Next Steps for Plan
-- Update `OpenCodePaths.swift` to optionally support remote SSH fetch if CLI not present (future improvement).
-- Test with `swift run CodexIslandSmoke` to confirm no breakage.
-- Update usage dashboard plan (2026-07-28-usage-dashboard-redesign.md) to reference this remote data source.
+## 完成说明
+- 采集已完成（SSH 复制数据库文件）。
+- 切换已生效：`OpenCodePaths.discover()` 自动迁移 `.db.new*` → `opencode.db`，并使用本地 SQLite 采集。
+- 完整解释文档：`docs/superpowers/explanations/2026-07-29-opencode-remote-to-local-collection.md`
+
+**Next Steps**（已完成，无需更新代码）：
+- 清理旧大数据库（可选）。
+- 测试：`swift run CodexIslandSmoke` 中的 OpenCode 测试。
+- 确认 App 中 OpenCode 数据源显示正确（Settings toggle + UsageChartView）。
 
 ## Verification
-- Run: `sqlite3 /Users/dongwenyu/.local/share/opencode/opencode.db "SELECT COUNT(*) FROM session_message;"` after switch.
+- Run: `sqlite3 /Users/dongwenyu/.local/share/opencode/opencode.db "SELECT COUNT(*) FROM session_message;"` 
 - Confirm data appears in UsageChartView, DataSourceHealthView, and pet island.
 
-**Status:** Data collected and ready for display in /plan and app UI.
+**Status:** 已完成切换，从远端服务器采集变为本地采集。
