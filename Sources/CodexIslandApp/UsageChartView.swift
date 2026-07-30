@@ -6,14 +6,12 @@ enum ChartFilter: String, CaseIterable {
     case all
     case codex
     case opencode
-    case grok
 
     var label: String {
         switch self {
         case .all: "全部"
         case .codex: "Codex"
         case .opencode: "OpenCode"
-        case .grok: "Grok"
         }
     }
 
@@ -23,7 +21,6 @@ enum ChartFilter: String, CaseIterable {
         case .all: "全"
         case .codex: "C"
         case .opencode: "O"
-        case .grok: "G"
         }
     }
 
@@ -32,7 +29,6 @@ enum ChartFilter: String, CaseIterable {
         case .all: nil
         case .codex: .codex
         case .opencode: .opencode
-        case .grok: .grok
         }
     }
 
@@ -40,7 +36,7 @@ enum ChartFilter: String, CaseIterable {
         switch source {
         case .codex: .codex
         case .opencode: .opencode
-        case .grok: .grok
+        case .grok: .all
         }
     }
 }
@@ -77,7 +73,7 @@ struct UsageChartView: View {
     }
 
     private var availableSources: [UsageSource] {
-        UsageSource.allCases.filter { sources[$0] != nil }
+        UsageSource.appVisible.filter { sources[$0] != nil }
     }
 
     private var availableFilters: [ChartFilter] {

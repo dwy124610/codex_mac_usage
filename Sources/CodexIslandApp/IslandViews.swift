@@ -77,7 +77,6 @@ struct UsageOverviewView: View {
     private var overviewSources: [UsageSource] {
         var sources: [UsageSource] = [.codex]
         if store.openCodeEnabled { sources.append(.opencode) }
-        if store.grokEnabled { sources.append(.grok) }
         return sources
     }
 
@@ -256,14 +255,18 @@ struct ExpandedIslandView: View {
 struct ExpandedTasksView: View {
     let snapshot: UnifiedSnapshot
 
+    private var nonGrokTasks: [IslandTask] {
+        snapshot.allTasks.filter { $0.source != .grok }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Text("正在执行")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(IslandTheme.muted)
-                if !snapshot.allTasks.isEmpty {
-                    Text("\(snapshot.allTasks.count)")
+                if !nonGrokTasks.isEmpty {
+                    Text("\(nonGrokTasks.count)")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(IslandTheme.goldBright)
                         .padding(.horizontal, 4)
@@ -273,14 +276,15 @@ struct ExpandedTasksView: View {
             }
             .islandReadable()
 
-            if snapshot.allTasks.isEmpty {
+            if nonGrokTasks.isEmpty {
                 Text("暂无运行中的任务")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(IslandTheme.muted.opacity(0.6))
                     .islandReadable()
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .center)
             } else {
-                ForEach(snapshot.visibleTasks(limit: 4)) { task in
+                let displayTasks = Array(nonGrokTasks.prefix(4))
+                ForEach(displayTasks) { task in
                     taskRow(task)
                 }
             }

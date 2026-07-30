@@ -20,10 +20,10 @@ struct CodexIslandSmoke {
         failures += runUnifiedSnapshotTests()
         failures += runOpenCodePaginationTests()
         failures += await runUsageCoordinatorEnablementTests()
+        failures += runAppVisibleSourceTests()
         failures += runSingleInstanceTests()
         failures += runOpenCodeLiveSmoke()
         failures += runLiveSmoke()
-        failures += await runGrokLiveSmoke()
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s)\n", stderr)
             exit(1)
@@ -1006,7 +1006,8 @@ struct CodexIslandSmoke {
             paths: paths,
             tokens: TokensCollector(),
             openCodeCollector: OpenCodeCollector(),
-            openCodeEnabled: false
+            openCodeEnabled: false,
+            grokEnabled: false
         )
 
         let disabled = await coordinator.collect(now: now)
@@ -1022,11 +1023,7 @@ struct CodexIslandSmoke {
             enabledMissing.sources[.opencode]?.health.contains { $0.status == .error } == true,
             "enabled missing OpenCode source reports health"
         )
-        n += check(enabledMissing.sources[.grok] != nil, "enabled Grok source retained by default")
-
-        await coordinator.setGrokEnabled(false)
-        let grokDisabled = await coordinator.collect(now: now)
-        n += check(grokDisabled.sources[.grok] == nil, "disabled Grok source omitted")
+        n += check(enabledMissing.sources[.grok] == nil, "Grok disabled coordinator omits grok")
 
         let mergeDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -1100,6 +1097,14 @@ struct CodexIslandSmoke {
         return n
     }
 
+    static func runAppVisibleSourceTests() -> Int {
+        var n = 0
+        n += check(!UsageSource.appVisible.contains(.grok), "app visible sources exclude grok")
+        n += check(UsageSource.appVisible == [.codex, .opencode], "app visible sources are codex and opencode")
+        print("app visible source fixtures ok")
+        return n
+    }
+
     static func runGrokTasksTests() -> Int {
         var n = 0
         n += check(GrokDefaults.isEnabled(storedValue: nil), "Grok defaults enabled")
@@ -1148,26 +1153,6 @@ struct CodexIslandSmoke {
         n += check(usage.statistics.today.requestCount == 2, "Grok inference request count")
         n += check(usage.minuteUsage.reduce(0) { $0 + $1.totalTokens } == 130, "Grok minute series")
         print("Grok local usage fixtures ok")
-        return n
-    }
-
-    static func runGrokLiveSmoke() async -> Int {
-        var n = 0
-        let now = Date()
-        let (tasks, tasksHealth) = GrokTasksCollector.collect(now: now)
-        print(
-            "live Grok tasks health=\(tasksHealth.status.rawValue) running=\(tasks.count) titles=\(tasks.map(\.title))"
-        )
-        n += check(tasksHealth.status == .ok, "live Grok tasks collect")
-
-        let snap = await GrokCollector().snapshot(now: now)
-        let tokenHealth = snap.health.first { $0.collector == .tokens }
-        let quotaHealth = snap.health.first { $0.collector == .quota }
-        print(
-            "live Grok source tokens=\(snap.usageStatistics.today.totalTokens) last24h=\(snap.usageStatistics.last24Hours.totalTokens) weekly=\(snap.quota?.percent(for: .weekly).map { String(format: "%.1f" , $0) } ?? "—") tokenHealth=\(tokenHealth?.status.rawValue ?? "?") quotaHealth=\(quotaHealth?.status.rawValue ?? "?") tasks=\(snap.tasks.count)"
-        )
-        n += check(snap.source == .grok, "live Grok snapshot source")
-        n += check(snap.health.count >= 2, "live Grok health entries")
         return n
     }
 

@@ -18,7 +18,7 @@ This builds a release `.app`, installs to `/Applications/CodexIsland.app`, and r
 - [ ] `swift build` / smoke tests green when the change touches collectors or UI
 - [ ] `git add` + `git commit` (no secrets: `.env`, `auth.json`, API keys)
 - [ ] `./scripts/deploy-local.sh`
-- [ ] Confirm the notch island shows the expected sources (Codex / OpenCode / Grok)
+- [ ] Confirm the notch island shows the expected sources (Codex / OpenCode)
 
 ## Local deploy details
 
@@ -33,4 +33,3 @@ This builds a release `.app`, installs to `/Applications/CodexIsland.app`, and r
 
 - **Codex** — CodexBar history + `~/.codex` sessions
 - **OpenCode** — local SQLite (toggle in Settings)
-- **Grok** — `~/.grok` auth/billing, gateway usage from `config.toml`, `active_sessions.json` (toggle in Settings)
