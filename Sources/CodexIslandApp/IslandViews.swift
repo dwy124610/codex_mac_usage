@@ -34,6 +34,10 @@ struct UsageOverviewView: View {
 
         HStack(spacing: 8) {
             VStack(spacing: 3) {
+                HStack(spacing: 4) {
+                    windowControlButtons
+                    Spacer(minLength: 0)
+                }
                 overviewHeader
                 if sources.isEmpty {
                     Text("未启用数据源")
@@ -86,6 +90,48 @@ struct UsageOverviewView: View {
         )
     }
 
+    private var windowControlButtons: some View {
+        HStack(spacing: 4) {
+            islandControlButton(
+                systemName: "xmark",
+                help: "关闭应用",
+                foreground: Color(red: 1.0, green: 0.42, blue: 0.42)
+            ) {
+                store.quitApp()
+            }
+            islandControlButton(
+                systemName: "arrow.clockwise",
+                help: "重启应用",
+                foreground: IslandTheme.goldSoft.opacity(0.95)
+            ) {
+                store.restartApp()
+            }
+        }
+    }
+
+    private func islandControlButton(
+        systemName: String,
+        help: String,
+        foreground: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(foreground)
+                .frame(width: 18, height: 18)
+                .background(Color.black.opacity(0.5), in: Circle())
+                .overlay(
+                    Circle()
+                        .stroke(IslandTheme.gold.opacity(0.28), lineWidth: 0.6)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        // Keep island expand/collapse from stealing the click.
+        .contentShape(Circle())
+    }
+
     private var settingsButton: some View {
         Button {
             store.openSettings()
@@ -112,14 +158,15 @@ struct UsageOverviewView: View {
 
     private var overviewMinHeight: CGFloat {
         let count = max(1, overviewSources.count)
-        return max(90, 40 + CGFloat(count) * 26)
+        // +22 for top-left close/restart control row
+        return max(112, 62 + CGFloat(count) * 26)
     }
 
     private var dividerHeight: CGFloat {
         switch overviewSources.count {
-        case 0, 1: 72
-        case 2: 96
-        default: 118
+        case 0, 1: 90
+        case 2: 114
+        default: 136
         }
     }
 

@@ -34,6 +34,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.openSettingsHandler = { [weak self] in
             self?.openSettings()
         }
+        store.quitHandler = { [weak self] in
+            self?.quit()
+        }
+        store.restartHandler = { [weak self] in
+            self?.restart()
+        }
         notchController = NotchController(store: store)
         setupStatusItem()
         store.start()
@@ -108,6 +114,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+
+    /// Relaunch after a short delay so the single-instance lock can release first.
+    @objc private func restart() {
+        let appPath = Bundle.main.bundlePath
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [
+            "-c",
+            "sleep 0.6; open \"\(appPath)\"",
+        ]
+        try? process.run()
         NSApp.terminate(nil)
     }
 }

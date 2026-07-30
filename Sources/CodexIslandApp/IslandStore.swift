@@ -28,6 +28,10 @@ final class IslandStore: ObservableObject {
 
     /// Wired by AppDelegate to present the settings window.
     var openSettingsHandler: (() -> Void)?
+    /// Wired by AppDelegate to quit the app.
+    var quitHandler: (() -> Void)?
+    /// Wired by AppDelegate to relaunch the app.
+    var restartHandler: (() -> Void)?
 
     /// Enabled sources in stable display order: Codex → OpenCode → Grok.
     var enabledSources: [UsageSource] {
@@ -36,6 +40,14 @@ final class IslandStore: ObservableObject {
 
     func openSettings() {
         openSettingsHandler?()
+    }
+
+    func quitApp() {
+        quitHandler?()
+    }
+
+    func restartApp() {
+        restartHandler?()
     }
 
     init() {

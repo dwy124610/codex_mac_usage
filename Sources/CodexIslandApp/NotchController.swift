@@ -112,8 +112,8 @@ final class NotchController {
     /// Expanded height grows with overview rows; chart + tasks stay fixed.
     private func expandedHeight(sourceCount: Int) -> CGFloat {
         let count = max(0, sourceCount)
-        // Overview: header + rows + padding ≈ matches UsageOverviewView layout.
-        let overview: CGFloat = 52 + CGFloat(max(1, count)) * 28
+        // Overview: control row + header + rows + padding ≈ matches UsageOverviewView layout.
+        let overview: CGFloat = 74 + CGFloat(max(1, count)) * 28
         let chart: CGFloat = 210
         let tasks: CGFloat = 102
         let spacing: CGFloat = 6 * 2 + 6 * 2 // VStack spacing + outer padding
