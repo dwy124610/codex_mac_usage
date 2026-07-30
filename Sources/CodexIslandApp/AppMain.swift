@@ -31,6 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store = IslandStore()
+        store.openSettingsHandler = { [weak self] in
+            self?.openSettings()
+        }
         notchController = NotchController(store: store)
         setupStatusItem()
         store.start()

@@ -26,9 +26,16 @@ final class IslandStore: ObservableObject {
     private var clockTimer: Timer?
     private let defaults = UserDefaults.standard
 
+    /// Wired by AppDelegate to present the settings window.
+    var openSettingsHandler: (() -> Void)?
+
     /// Enabled sources in stable display order: Codex → OpenCode → Grok.
     var enabledSources: [UsageSource] {
         UsageSource.allCases.filter { isSourceEnabled($0) }
+    }
+
+    func openSettings() {
+        openSettingsHandler?()
     }
 
     init() {

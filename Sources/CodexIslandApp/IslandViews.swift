@@ -66,6 +66,10 @@ struct UsageOverviewView: View {
                         .frame(minWidth: 18, minHeight: 18)
                         .background(IslandTheme.goldBright, in: Circle())
                 }
+                settingsButton
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 2)
+                    .padding(.bottom, 2)
             }
         }
         .padding(.horizontal, 6)
@@ -80,6 +84,26 @@ struct UsageOverviewView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .stroke(IslandTheme.gold.opacity(0.15), lineWidth: 0.6)
         )
+    }
+
+    private var settingsButton: some View {
+        Button {
+            store.openSettings()
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(IslandTheme.goldSoft.opacity(0.92))
+                .frame(width: 22, height: 22)
+                .background(Color.black.opacity(0.45), in: Circle())
+                .overlay(
+                    Circle()
+                        .stroke(IslandTheme.gold.opacity(0.28), lineWidth: 0.6)
+                )
+        }
+        .buttonStyle(.plain)
+        .help("设置")
+        // Keep island expand/collapse from stealing the click.
+        .contentShape(Circle())
     }
 
     private var overviewSources: [UsageSource] {
