@@ -5,8 +5,16 @@ public enum UsageSource: String, Codable, Sendable, CaseIterable {
     case opencode
     case grok
 
-    /// Sources visible in the App UI (excludes Grok).
-    public static var appVisible: [UsageSource] { [.codex, .opencode] }
+    /// All product-supported sources in display order.
+    public static var allSupported: [UsageSource] { allCases }
+
+    public var displayName: String {
+        switch self {
+        case .codex: "Codex"
+        case .opencode: "OpenCode"
+        case .grok: "Grok"
+        }
+    }
 
     public var shortLabel: String {
         switch self {

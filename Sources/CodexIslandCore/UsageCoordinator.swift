@@ -6,6 +6,7 @@ public actor UsageCoordinator {
     public let supplementalOpenCodeCollector: OpenCodeCollector?
     public let openCodeQuotaCollector: OpenCodeQuotaCollector
     public let grokCollector: GrokCollector
+    public var codexEnabled: Bool
     public var openCodeEnabled: Bool
     public var openCodeDBPath: String?
     public var supplementalOpenCodeDBPath: String?
@@ -17,6 +18,7 @@ public actor UsageCoordinator {
         openCodeCollector: OpenCodeCollector = OpenCodeCollector(),
         openCodeQuotaCollector: OpenCodeQuotaCollector? = nil,
         grokCollector: GrokCollector = GrokCollector(),
+        codexEnabled: Bool = true,
         openCodeEnabled: Bool = true,
         grokEnabled: Bool = true,
         supplementalOpenCodeCollector: OpenCodeCollector? = OpenCodeCollector(
@@ -30,13 +32,19 @@ public actor UsageCoordinator {
         self.openCodeQuotaCollector = openCodeQuotaCollector
             ?? OpenCodeQuotaCollector(cliURL: paths.codexBarCLI)
         self.grokCollector = grokCollector
+        self.codexEnabled = codexEnabled
         self.openCodeEnabled = openCodeEnabled
         self.grokEnabled = grokEnabled
         self.supplementalOpenCodeDBPath = supplementalOpenCodeDBPath
     }
 
     public func collect(now: Date) async -> UnifiedSnapshot {
-        async let codexSnap = codexEngine.pollSource(now: now)
+        let codexSnap: SourceSnapshot?
+        if codexEnabled {
+            codexSnap = await codexEngine.pollSource(now: now)
+        } else {
+            codexSnap = nil
+        }
 
         let openCodeSnap: SourceSnapshot?
         if openCodeEnabled {
@@ -87,7 +95,7 @@ public actor UsageCoordinator {
         }
 
         return UnifiedSnapshot.merge(
-            codex: await codexSnap,
+            codex: codexSnap,
             opencode: openCodeSnap,
             grok: grokSnap,
             now: now
@@ -99,6 +107,10 @@ public actor UsageCoordinator {
         if let path, !path.isEmpty {
             _ = openCodeCollector.openDatabase(userDefinedPath: path)
         }
+    }
+
+    public func setCodexEnabled(_ enabled: Bool) {
+        codexEnabled = enabled
     }
 
     public func setOpenCodeEnabled(_ enabled: Bool, databasePath: String?) {

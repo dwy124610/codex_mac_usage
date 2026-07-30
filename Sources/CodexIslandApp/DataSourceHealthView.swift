@@ -6,7 +6,7 @@ struct DataSourceHealthView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(UsageSource.allCases, id: \.self) { source in
+            ForEach(UsageSource.allCases.filter { sources[$0] != nil }, id: \.self) { source in
                 HStack(spacing: 3) {
                     Circle()
                         .fill(color(for: source))

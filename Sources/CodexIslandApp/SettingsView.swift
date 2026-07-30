@@ -1,4 +1,5 @@
 import SwiftUI
+import CodexIslandCore
 
 enum SettingsTab: String, CaseIterable {
     case general = "常规"
@@ -61,11 +62,31 @@ struct SettingsView: View {
 
     private var displaySettings: some View {
         Form {
-            Text("显示设置")
+            Text("展示来源")
                 .font(.headline)
-            Text("更多显示选项将在后续版本添加。")
+
+            Toggle("Codex", isOn: $store.codexEnabled)
+                .onChange(of: store.codexEnabled) { _, _ in
+                    store.applySourceVisibility()
+                }
+            Toggle("OpenCode", isOn: $store.openCodeEnabled)
+                .onChange(of: store.openCodeEnabled) { _, _ in
+                    store.applySourceVisibility()
+                }
+            Toggle("Grok", isOn: $store.grokEnabled)
+                .onChange(of: store.grokEnabled) { _, _ in
+                    store.applySourceVisibility()
+                }
+
+            Text("关闭后立即停止采集并从灵动岛隐藏；面板高度会随行数调整。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            if store.enabledSources.isEmpty {
+                Text("当前未启用任何数据源，灵动岛将只显示宠物状态。")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
         }
         .padding(20)
     }

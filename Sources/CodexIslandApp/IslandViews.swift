@@ -35,18 +35,26 @@ struct UsageOverviewView: View {
         HStack(spacing: 8) {
             VStack(spacing: 3) {
                 overviewHeader
-                ForEach(sources, id: \.self) { source in
-                    sourceRow(
-                        source: source,
-                        snapshot: snapshot.sources[source]
-                    )
+                if sources.isEmpty {
+                    Text("未启用数据源")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(IslandTheme.muted.opacity(0.7))
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .center)
+                        .islandReadable()
+                } else {
+                    ForEach(sources, id: \.self) { source in
+                        sourceRow(
+                            source: source,
+                            snapshot: snapshot.sources[source]
+                        )
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
 
             Rectangle()
                 .fill(IslandTheme.gold.opacity(0.22))
-                .frame(width: 1, height: 96)
+                .frame(width: 1, height: dividerHeight)
 
             ZStack(alignment: .topTrailing) {
                 PetView(state: pet)
@@ -63,7 +71,7 @@ struct UsageOverviewView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .frame(width: 468)
-        .frame(minHeight: 118)
+        .frame(minHeight: overviewMinHeight)
         .background(
             IslandTheme.card.opacity(0.72),
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -75,9 +83,20 @@ struct UsageOverviewView: View {
     }
 
     private var overviewSources: [UsageSource] {
-        var sources: [UsageSource] = [.codex]
-        if store.openCodeEnabled { sources.append(.opencode) }
-        return sources
+        store.enabledSources
+    }
+
+    private var overviewMinHeight: CGFloat {
+        let count = max(1, overviewSources.count)
+        return max(90, 40 + CGFloat(count) * 26)
+    }
+
+    private var dividerHeight: CGFloat {
+        switch overviewSources.count {
+        case 0, 1: 72
+        case 2: 96
+        default: 118
+        }
     }
 
     private var overviewHeader: some View {
@@ -255,8 +274,8 @@ struct ExpandedIslandView: View {
 struct ExpandedTasksView: View {
     let snapshot: UnifiedSnapshot
 
-    private var nonGrokTasks: [IslandTask] {
-        snapshot.allTasks.filter { $0.source != .grok }
+    private var runningTasks: [IslandTask] {
+        snapshot.allTasks
     }
 
     var body: some View {
@@ -265,8 +284,8 @@ struct ExpandedTasksView: View {
                 Text("正在执行")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(IslandTheme.muted)
-                if !nonGrokTasks.isEmpty {
-                    Text("\(nonGrokTasks.count)")
+                if !runningTasks.isEmpty {
+                    Text("\(runningTasks.count)")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(IslandTheme.goldBright)
                         .padding(.horizontal, 4)
@@ -276,14 +295,14 @@ struct ExpandedTasksView: View {
             }
             .islandReadable()
 
-            if nonGrokTasks.isEmpty {
+            if runningTasks.isEmpty {
                 Text("暂无运行中的任务")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(IslandTheme.muted.opacity(0.6))
                     .islandReadable()
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .center)
             } else {
-                let displayTasks = Array(nonGrokTasks.prefix(4))
+                let displayTasks = Array(runningTasks.prefix(4))
                 ForEach(displayTasks) { task in
                     taskRow(task)
                 }

@@ -12,7 +12,7 @@ final class NotchController {
 
     /// Fallback until SwiftUI reports intrinsic compact size.
     private var compactIntrinsic = CGSize(width: 480, height: 92)
-    private let expandedSize = CGSize(width: 480, height: 462)
+    private let panelWidth: CGFloat = 480
     private let compactPadding = CGSize(width: 0, height: 2)
 
     init(store: IslandStore) {
@@ -97,10 +97,33 @@ final class NotchController {
         }
     }
 
+    /// Recompute panel frame when enabled source count changes (hot settings).
+    func relayout(sourceCount: Int, animated: Bool = true) {
+        applyFrame(size: sizeForCurrentMode(sourceCount: sourceCount), animated: animated)
+    }
+
+    private func sizeForCurrentMode(sourceCount: Int) -> CGSize {
+        if expanded {
+            return CGSize(width: panelWidth, height: expandedHeight(sourceCount: sourceCount))
+        }
+        return compactIntrinsic
+    }
+
+    /// Expanded height grows with overview rows; chart + tasks stay fixed.
+    private func expandedHeight(sourceCount: Int) -> CGFloat {
+        let count = max(0, sourceCount)
+        // Overview: header + rows + padding ≈ matches UsageOverviewView layout.
+        let overview: CGFloat = 52 + CGFloat(max(1, count)) * 28
+        let chart: CGFloat = 210
+        let tasks: CGFloat = 102
+        let spacing: CGFloat = 6 * 2 + 6 * 2 // VStack spacing + outer padding
+        return ceil(overview + chart + tasks + spacing + 8)
+    }
+
     private func setExpanded(_ value: Bool, animated: Bool) {
         expanded = value
         store.isExpanded = value
-        let size = value ? expandedSize : compactIntrinsic
+        let size = sizeForCurrentMode(sourceCount: store.enabledSources.count)
         applyFrame(size: size, animated: animated)
     }
 
@@ -180,6 +203,9 @@ struct IslandRootView: View {
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onTapGesture { controller.toggle() }
         .environment(\.colorScheme, .dark)
+        .onChange(of: store.enabledSources) { _, sources in
+            controller.relayout(sourceCount: sources.count, animated: true)
+        }
     }
 }
 

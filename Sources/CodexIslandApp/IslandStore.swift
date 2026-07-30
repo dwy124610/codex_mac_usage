@@ -14,8 +14,10 @@ final class IslandStore: ObservableObject {
     @Published var codexHomePath: String
     @Published var cliPath: String
     @Published var launchAtLoginEnabled: Bool
+    @Published var codexEnabled: Bool
     @Published var openCodeEnabled: Bool
     @Published var openCodeDBPath: String
+    @Published var grokEnabled: Bool
 
     private let tokensCollector: TokensCollector
     private let coordinator: UsageCoordinator
@@ -23,6 +25,11 @@ final class IslandStore: ObservableObject {
     private var pollTimer: Timer?
     private var clockTimer: Timer?
     private let defaults = UserDefaults.standard
+
+    /// Enabled sources in stable display order: Codex → OpenCode → Grok.
+    var enabledSources: [UsageSource] {
+        UsageSource.allCases.filter { isSourceEnabled($0) }
+    }
 
     init() {
         let tokens = TokensCollector(indexURL: TokensCollector.defaultIndexURL())
@@ -39,12 +46,19 @@ final class IslandStore: ObservableObject {
         pollIntervalSeconds = defaults.object(forKey: "pollInterval") as? Double ?? 10
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
 
+        let cEnabled = defaults.object(forKey: "codexEnabled") as? Bool ?? true
         let ocEnabled = OpenCodeDefaults.isEnabled(
             storedValue: defaults.object(forKey: "openCodeEnabled") as? Bool
         )
+        // Default off: Grok needs credentials and would otherwise spam network on first launch.
+        let resolvedGrok = defaults.object(forKey: "grokEnabled") as? Bool ?? false
+
         let ocPath = defaults.string(forKey: "openCodeDBPath") ?? ""
+        codexEnabled = cEnabled
         openCodeEnabled = ocEnabled
         openCodeDBPath = ocPath
+        grokEnabled = resolvedGrok
+
         let paths = AppPaths(
             codexBarHistory: URL(fileURLWithPath: hPath),
             codexHome: URL(fileURLWithPath: cPath),
@@ -58,8 +72,9 @@ final class IslandStore: ObservableObject {
             paths: paths,
             tokens: tokens,
             openCodeCollector: ocCollector,
+            codexEnabled: cEnabled,
             openCodeEnabled: ocEnabled,
-            grokEnabled: false
+            grokEnabled: resolvedGrok
         )
         snapshot = .placeholder()
     }
@@ -72,19 +87,54 @@ final class IslandStore: ObservableObject {
         restartClockTimer()
     }
 
+    func isSourceEnabled(_ source: UsageSource) -> Bool {
+        switch source {
+        case .codex: codexEnabled
+        case .opencode: openCodeEnabled
+        case .grok: grokEnabled
+        }
+    }
+
+    func setSourceEnabled(_ source: UsageSource, enabled: Bool) {
+        switch source {
+        case .codex: codexEnabled = enabled
+        case .opencode: openCodeEnabled = enabled
+        case .grok: grokEnabled = enabled
+        }
+        applySourceVisibility()
+    }
+
+    /// Hot-apply source visibility toggles (persist + collector + refresh).
+    func applySourceVisibility() {
+        defaults.set(codexEnabled, forKey: "codexEnabled")
+        defaults.set(openCodeEnabled, forKey: "openCodeEnabled")
+        defaults.set(grokEnabled, forKey: "grokEnabled")
+        let path = openCodeEnabled ? (openCodeDBPath.isEmpty ? nil : openCodeDBPath) : nil
+        Task {
+            await coordinator.setCodexEnabled(codexEnabled)
+            await coordinator.setOpenCodeEnabled(openCodeEnabled, databasePath: path)
+            await coordinator.setGrokEnabled(grokEnabled)
+            refreshNow()
+        }
+    }
+
     func applySettings() {
         defaults.set(historyPath, forKey: "historyPath")
         defaults.set(codexHomePath, forKey: "codexHomePath")
         defaults.set(cliPath, forKey: "cliPath")
         defaults.set(pollIntervalSeconds, forKey: "pollInterval")
+        defaults.set(codexEnabled, forKey: "codexEnabled")
         defaults.set(openCodeEnabled, forKey: "openCodeEnabled")
         defaults.set(openCodeDBPath, forKey: "openCodeDBPath")
+        defaults.set(grokEnabled, forKey: "grokEnabled")
         _ = LaunchAtLogin.setEnabled(launchAtLoginEnabled)
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
         Task {
             let path = openCodeEnabled ? (openCodeDBPath.isEmpty ? nil : openCodeDBPath) : nil
             await coordinator.setCLIPath(cliPath)
+            await coordinator.setCodexEnabled(codexEnabled)
             await coordinator.setOpenCodeEnabled(openCodeEnabled, databasePath: path)
+            await coordinator.setGrokEnabled(grokEnabled)
         }
         restartPollTimer()
         refreshNow()

@@ -6,7 +6,11 @@ struct OpenCodeSettingsView: View {
 
     var body: some View {
         Form {
-            Toggle("启用 OpenCode", isOn: $store.openCodeEnabled)
+            if !store.openCodeEnabled {
+                Text("OpenCode 已在「显示」中关闭。开启后可配置数据库路径。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             TextField("数据库路径", text: $store.openCodeDBPath)
                 .disabled(!store.openCodeEnabled)

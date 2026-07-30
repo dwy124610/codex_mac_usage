@@ -439,17 +439,18 @@ public struct UnifiedSnapshot: Equatable, Sendable {
         UnifiedSnapshot(observedAt: .distantPast, combinedUsage: .empty(now: now))
     }
 
-    public static func merge(codex: SourceSnapshot, opencode: SourceSnapshot?, now: Date) -> UnifiedSnapshot {
+    public static func merge(codex: SourceSnapshot?, opencode: SourceSnapshot?, now: Date) -> UnifiedSnapshot {
         merge(codex: codex, opencode: opencode, grok: nil, now: now)
     }
 
     public static func merge(
-        codex: SourceSnapshot,
+        codex: SourceSnapshot?,
         opencode: SourceSnapshot?,
         grok: SourceSnapshot?,
         now: Date
     ) -> UnifiedSnapshot {
-        var snapshots = [codex]
+        var snapshots: [SourceSnapshot] = []
+        if let codex { snapshots.append(codex) }
         if let opencode { snapshots.append(opencode) }
         if let grok { snapshots.append(grok) }
         return merge(snapshots, now: now)
@@ -529,13 +530,9 @@ public struct UnifiedSnapshot: Equatable, Sendable {
             retainedSources[source] = retained
         }
 
-        guard let codex = retainedSources[.codex] else { return self }
-        return UnifiedSnapshot.merge(
-            codex: codex,
-            opencode: retainedSources[.opencode],
-            grok: retainedSources[.grok],
-            now: observedAt
-        )
+        // Stable order: codex → opencode → grok (only currently present sources).
+        let ordered = UsageSource.allCases.compactMap { retainedSources[$0] }
+        return UnifiedSnapshot.merge(ordered, now: observedAt)
     }
 
     private static func mergeMinuteSeries(

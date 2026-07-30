@@ -889,6 +889,15 @@ struct CodexIslandSmoke {
             }?.status == .error,
             "retained values still expose current collector failure"
         )
+
+        let opencodeOnlyMerge = UnifiedSnapshot.merge(
+            codex: nil,
+            opencode: opencode,
+            grok: grok,
+            now: now
+        )
+        n += check(opencodeOnlyMerge.sources[.codex] == nil, "merge without codex omits codex")
+        n += check(opencodeOnlyMerge.sources.count == 2, "merge without codex has two sources")
         print("unified snapshot fixtures ok")
         return n
     }
@@ -1006,13 +1015,21 @@ struct CodexIslandSmoke {
             paths: paths,
             tokens: TokensCollector(),
             openCodeCollector: OpenCodeCollector(),
+            codexEnabled: true,
             openCodeEnabled: false,
             grokEnabled: false
         )
 
         let disabled = await coordinator.collect(now: now)
         n += check(disabled.sources[.opencode] == nil, "disabled OpenCode source omitted")
+        n += check(disabled.sources[.codex] != nil, "Codex remains when enabled")
+        n += check(disabled.sources[.grok] == nil, "Grok disabled coordinator omits grok")
 
+        await coordinator.setCodexEnabled(false)
+        let allOff = await coordinator.collect(now: now)
+        n += check(allOff.sources.isEmpty, "all sources disabled yields empty snapshot")
+
+        await coordinator.setCodexEnabled(true)
         await coordinator.setOpenCodeEnabled(
             true,
             databasePath: missing.appendingPathComponent("missing.db").path
@@ -1099,9 +1116,55 @@ struct CodexIslandSmoke {
 
     static func runAppVisibleSourceTests() -> Int {
         var n = 0
-        n += check(!UsageSource.appVisible.contains(.grok), "app visible sources exclude grok")
-        n += check(UsageSource.appVisible == [.codex, .opencode], "app visible sources are codex and opencode")
-        print("app visible source fixtures ok")
+        n += check(
+            UsageSource.allSupported == [.codex, .opencode, .grok],
+            "all supported sources are codex, opencode, grok"
+        )
+        n += check(UsageSource.codex.displayName == "Codex", "Codex display name")
+        n += check(UsageSource.opencode.displayName == "OpenCode", "OpenCode display name")
+        n += check(UsageSource.grok.displayName == "Grok", "Grok display name")
+
+        let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
+        let opencodeOnly = SourceSnapshot(
+            source: .opencode,
+            rollingUsage: RollingUsage(
+                windowStart: now.addingTimeInterval(-3600),
+                windowEnd: now,
+                totalTokens: 42,
+                estimatedUSD: 1
+            )
+        )
+        let previous = UnifiedSnapshot.merge(
+            codex: SourceSnapshot(
+                source: .codex,
+                rollingUsage: RollingUsage(
+                    windowStart: now.addingTimeInterval(-3600),
+                    windowEnd: now,
+                    totalTokens: 99,
+                    estimatedUSD: 2
+                )
+            ),
+            opencode: opencodeOnly,
+            now: now
+        )
+        let withoutCodex = UnifiedSnapshot.merge(
+            codex: nil,
+            opencode: opencodeOnly,
+            now: now.addingTimeInterval(5)
+        )
+        n += check(withoutCodex.sources[.codex] == nil, "optional codex merge omits codex")
+        n += check(withoutCodex.sources[.opencode] != nil, "optional codex merge keeps opencode")
+
+        let retained = withoutCodex.retainingSuccessfulData(from: previous)
+        n += check(
+            retained.sources[.codex] == nil,
+            "retention does not revive disabled codex from previous"
+        )
+        n += check(
+            retained.sources[.opencode]?.rollingUsage.totalTokens == 42,
+            "retention keeps currently enabled sources"
+        )
+        print("source visibility fixtures ok")
         return n
     }
 
