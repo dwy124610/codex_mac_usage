@@ -25,6 +25,8 @@ final class IslandStore: ObservableObject {
     private var pollTimer: Timer?
     private var clockTimer: Timer?
     private let defaults = UserDefaults.standard
+    private static let openCodeDefaultOffMigrationKey =
+        "didDisableOpenCodeByDefaultV1"
 
     /// Wired by AppDelegate to present the settings window.
     var openSettingsHandler: (() -> Void)?
@@ -66,9 +68,17 @@ final class IslandStore: ObservableObject {
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
 
         let cEnabled = defaults.object(forKey: "codexEnabled") as? Bool ?? true
-        let ocEnabled = OpenCodeDefaults.isEnabled(
-            storedValue: defaults.object(forKey: "openCodeEnabled") as? Bool
+        let openCodeStartup = OpenCodeDefaults.resolveStartup(
+            storedValue: defaults.object(forKey: "openCodeEnabled") as? Bool,
+            migrationCompleted: defaults.bool(
+                forKey: Self.openCodeDefaultOffMigrationKey
+            )
         )
+        if openCodeStartup.requiresPersistence {
+            defaults.set(false, forKey: "openCodeEnabled")
+            defaults.set(true, forKey: Self.openCodeDefaultOffMigrationKey)
+        }
+        let ocEnabled = openCodeStartup.enabled
         // Default off: Grok needs credentials and would otherwise spam network on first launch.
         let resolvedGrok = defaults.object(forKey: "grokEnabled") as? Bool ?? false
 

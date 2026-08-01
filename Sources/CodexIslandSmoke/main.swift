@@ -22,8 +22,16 @@ struct CodexIslandSmoke {
         failures += await runUsageCoordinatorEnablementTests()
         failures += runAppVisibleSourceTests()
         failures += runSingleInstanceTests()
-        failures += runOpenCodeLiveSmoke()
-        failures += runLiveSmoke()
+        if shouldRunOpenCodeLiveSmoke() {
+            failures += runOpenCodeLiveSmoke()
+        } else {
+            print("OpenCode live smoke skipped (set CODEX_ISLAND_RUN_OPENCODE_LIVE=1 to enable)")
+        }
+        if shouldRunLiveSmoke() {
+            failures += runLiveSmoke()
+        } else {
+            print("Environment live smoke skipped (set CODEX_ISLAND_RUN_LIVE=1 to enable)")
+        }
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s)\n", stderr)
             exit(1)
@@ -35,6 +43,18 @@ struct CodexIslandSmoke {
         if condition() { return 0 }
         fputs("✗ \(message)\n", stderr)
         return 1
+    }
+
+    static func shouldRunOpenCodeLiveSmoke(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        environment["CODEX_ISLAND_RUN_OPENCODE_LIVE"] == "1"
+    }
+
+    static func shouldRunLiveSmoke(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        environment["CODEX_ISLAND_RUN_LIVE"] == "1"
     }
 
     static func runQuotaTests() -> Int {
@@ -1001,8 +1021,38 @@ struct CodexIslandSmoke {
 
     static func runUsageCoordinatorEnablementTests() async -> Int {
         var n = 0
-        n += check(OpenCodeDefaults.isEnabled(storedValue: nil), "OpenCode defaults enabled")
+        n += check(!OpenCodeDefaults.isEnabled(storedValue: nil), "OpenCode defaults disabled")
         n += check(!OpenCodeDefaults.isEnabled(storedValue: false), "OpenCode explicit disable retained")
+        let firstUpgrade = OpenCodeDefaults.resolveStartup(
+            storedValue: true,
+            migrationCompleted: false
+        )
+        n += check(!firstUpgrade.enabled, "OpenCode upgrade migration disables source once")
+        n += check(firstUpgrade.requiresPersistence, "OpenCode upgrade migration persists result")
+        let manuallyEnabled = OpenCodeDefaults.resolveStartup(
+            storedValue: true,
+            migrationCompleted: true
+        )
+        n += check(manuallyEnabled.enabled, "OpenCode manual enable retained after migration")
+        n += check(!manuallyEnabled.requiresPersistence, "completed migration does not overwrite preference")
+        n += check(
+            !shouldRunOpenCodeLiveSmoke(environment: [:]),
+            "OpenCode live smoke disabled by default"
+        )
+        n += check(
+            shouldRunOpenCodeLiveSmoke(
+                environment: ["CODEX_ISLAND_RUN_OPENCODE_LIVE": "1"]
+            ),
+            "OpenCode live smoke requires explicit opt-in"
+        )
+        n += check(
+            !shouldRunLiveSmoke(environment: [:]),
+            "environment live smoke disabled by default"
+        )
+        n += check(
+            shouldRunLiveSmoke(environment: ["CODEX_ISLAND_RUN_LIVE": "1"]),
+            "environment live smoke requires explicit opt-in"
+        )
         let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
