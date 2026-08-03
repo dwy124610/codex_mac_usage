@@ -1,14 +1,14 @@
 import AppKit
 import Carbon
 
-/// System-wide hotkey via Carbon (⌥D). Works while other apps are focused.
+/// System-wide hotkey via Carbon (⌃D). Works while other apps are focused.
 @MainActor
 final class GlobalHotKey {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
     private var callback: (() -> Void)?
 
-    func registerOptionD(handler: @escaping () -> Void) {
+    func registerControlD(handler: @escaping () -> Void) {
         unregister()
         callback = handler
 
@@ -47,10 +47,10 @@ final class GlobalHotKey {
         )
 
         let hotKeyID = EventHotKeyID(signature: OSType(0x4349_534C), id: 1) // 'CISL'
-        // kVK_ANSI_D = 0x02, optionKey = 2048
+        // kVK_ANSI_D = 0x02, controlKey = 4096
         RegisterEventHotKey(
             UInt32(kVK_ANSI_D),
-            UInt32(optionKey),
+            UInt32(controlKey),
             hotKeyID,
             GetEventDispatcherTarget(),
             0,

@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func registerHotKey() {
         let key = GlobalHotKey()
-        key.registerOptionD { [weak self] in
+        key.registerControlD { [weak self] in
             self?.notchController?.toggleVisibility()
         }
         hotKey = key
@@ -72,11 +72,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "Expand Island", action: #selector(expandIsland), keyEquivalent: "e"))
         let toggle = NSMenuItem(
-            title: "Show / Hide Island (⌥D)",
+            title: "Show / Hide Island (⌃D)",
             action: #selector(toggleIsland),
             keyEquivalent: "d"
         )
-        toggle.keyEquivalentModifierMask = [.option]
+        toggle.keyEquivalentModifierMask = [.control]
         menu.addItem(toggle)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
