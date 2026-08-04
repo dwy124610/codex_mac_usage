@@ -436,6 +436,84 @@ struct CodexIslandSmoke {
         let shares = models.hourSummary(now: now).modelShares.map(\.model)
         n += check(shares == ["sol", "terra", "luna", "其他"], "top-three model shares \(shares)")
 
+        let breakdowns = models.modelStatistics(now: now)
+        n += check(
+            breakdowns.map(\.modelKey) == ["sol", "terra", "luna", "other"],
+            "model breakdown keys \(breakdowns.map(\.modelKey))"
+        )
+        if let sol = breakdowns.first(where: { $0.modelKey == "sol" }) {
+            n += check(sol.today.inputTokens == 40, "sol input \(sol.today.inputTokens)")
+            n += check(sol.today.outputTokens == 0, "sol output \(sol.today.outputTokens)")
+            n += check(
+                sol.today.sharePercent(of: 100).map { abs($0 - 40) < 0.01 } == true,
+                "sol share of 100 tokens"
+            )
+        } else {
+            n += check(false, "sol breakdown missing")
+        }
+        if let luna = breakdowns.first(where: { $0.modelKey == "luna" }) {
+            n += check(luna.last24Hours.inputTokens == 20, "luna 24h input")
+            n += check(luna.modelID == "gpt-5.6-luna", "luna model id \(luna.modelID)")
+        } else {
+            n += check(false, "luna breakdown missing")
+        }
+
+        // Explicit input/output split across sol + luna.
+        let ioSplit = TokensCollector()
+        let ioJSONL = """
+        {"timestamp":"2026-07-27T09:50:00Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"cache_write_input_tokens":0,"output_tokens":30,"total_tokens":130},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"cache_write_input_tokens":0,"output_tokens":30,"total_tokens":130}}}
+        {"timestamp":"2026-07-27T09:51:00Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-luna","last_token_usage":{"input_tokens":50,"cached_input_tokens":10,"cache_write_input_tokens":0,"output_tokens":20,"total_tokens":70},"total_token_usage":{"input_tokens":50,"cached_input_tokens":10,"cache_write_input_tokens":0,"output_tokens":20,"total_tokens":70}}}
+        """
+        do {
+            try ioSplit.ingestJSONL(data: Data(ioJSONL.utf8), path: "io-split.jsonl", now: now)
+        } catch {
+            return check(false, "io-split ingest \(error)")
+        }
+        let ioBreakdowns = ioSplit.modelStatistics(now: now)
+        n += check(ioBreakdowns.count == 2, "io-split model count \(ioBreakdowns.count)")
+        if let sol = ioBreakdowns.first(where: { $0.modelKey == "sol" }),
+           let luna = ioBreakdowns.first(where: { $0.modelKey == "luna" }) {
+            n += check(sol.today.inputTokens == 100, "io sol input \(sol.today.inputTokens)")
+            n += check(sol.today.outputTokens == 30, "io sol output \(sol.today.outputTokens)")
+            n += check(luna.today.inputTokens == 50, "io luna input \(luna.today.inputTokens)")
+            n += check(luna.today.outputTokens == 20, "io luna output \(luna.today.outputTokens)")
+            let total = sol.today.totalTokens + luna.today.totalTokens
+            n += check(total == 200, "io combined total \(total)")
+            n += check(
+                sol.today.sharePercent(of: total).map { abs($0 - 65) < 0.1 } == true,
+                "io sol share ~65%"
+            )
+            n += check(
+                luna.today.sharePercent(of: total).map { abs($0 - 35) < 0.1 } == true,
+                "io luna share ~35%"
+            )
+        } else {
+            n += check(false, "io-split sol/luna missing")
+        }
+
+        let mergedModels = ModelUsageBreakdown.merge([
+            ModelUsageBreakdown(
+                modelKey: "sol",
+                modelID: "gpt-5.6-sol",
+                today: UsageMetrics(freshInputTokens: 10, outputTokens: 5)
+            ),
+            ModelUsageBreakdown(
+                modelKey: "sol",
+                modelID: "gpt-5.6-sol",
+                today: UsageMetrics(freshInputTokens: 20, outputTokens: 10)
+            ),
+            ModelUsageBreakdown(
+                modelKey: "luna",
+                modelID: "gpt-5.6-luna",
+                today: UsageMetrics(freshInputTokens: 5, outputTokens: 2)
+            ),
+        ])
+        n += check(mergedModels.count == 2, "merge model count")
+        n += check(
+            mergedModels.first(where: { $0.modelKey == "sol" })?.today.inputTokens == 30,
+            "merge sol input"
+        )
+
         let minuteWindow = TokensCollector()
         let minuteWindowJSONL = """
         {"timestamp":"2026-07-27T09:00:50Z","type":"event_msg","payload":{"type":"token_count","model":"gpt-5.6-sol","last_token_usage":{"input_tokens":40,"cached_input_tokens":0,"output_tokens":0,"total_tokens":40},"total_token_usage":{"input_tokens":40,"cached_input_tokens":0,"output_tokens":0,"total_tokens":40}}}

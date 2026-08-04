@@ -40,6 +40,18 @@ final class IslandStore: ObservableObject {
         UsageSource.allCases.filter { isSourceEnabled($0) }
     }
 
+    /// Overview table row count (Codex expands into model rows when available).
+    var overviewRowCount: Int {
+        enabledSources.reduce(0) { partial, source in
+            if source == .codex,
+               let models = snapshot.sources[.codex]?.modelBreakdowns,
+               !models.isEmpty {
+                return partial + models.count
+            }
+            return partial + 1
+        }
+    }
+
     func openSettings() {
         openSettingsHandler?()
     }

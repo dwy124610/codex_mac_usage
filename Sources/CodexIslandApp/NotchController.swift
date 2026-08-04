@@ -97,23 +97,23 @@ final class NotchController {
         }
     }
 
-    /// Recompute panel frame when enabled source count changes (hot settings).
-    func relayout(sourceCount: Int, animated: Bool = true) {
-        applyFrame(size: sizeForCurrentMode(sourceCount: sourceCount), animated: animated)
+    /// Recompute panel frame when overview row count changes (sources / models).
+    func relayout(rowCount: Int, animated: Bool = true) {
+        applyFrame(size: sizeForCurrentMode(rowCount: rowCount), animated: animated)
     }
 
-    private func sizeForCurrentMode(sourceCount: Int) -> CGSize {
+    private func sizeForCurrentMode(rowCount: Int) -> CGSize {
         if expanded {
-            return CGSize(width: panelWidth, height: expandedHeight(sourceCount: sourceCount))
+            return CGSize(width: panelWidth, height: expandedHeight(rowCount: rowCount))
         }
         return compactIntrinsic
     }
 
     /// Expanded height grows with overview rows; chart + tasks stay fixed.
-    private func expandedHeight(sourceCount: Int) -> CGFloat {
-        let count = max(0, sourceCount)
+    private func expandedHeight(rowCount: Int) -> CGFloat {
+        let count = max(1, rowCount)
         // Overview: control row + header + rows + padding ≈ matches UsageOverviewView layout.
-        let overview: CGFloat = 74 + CGFloat(max(1, count)) * 28
+        let overview: CGFloat = 74 + CGFloat(count) * 30
         let chart: CGFloat = 210
         let tasks: CGFloat = 102
         let spacing: CGFloat = 6 * 2 + 6 * 2 // VStack spacing + outer padding
@@ -123,7 +123,7 @@ final class NotchController {
     private func setExpanded(_ value: Bool, animated: Bool) {
         expanded = value
         store.isExpanded = value
-        let size = sizeForCurrentMode(sourceCount: store.enabledSources.count)
+        let size = sizeForCurrentMode(rowCount: store.overviewRowCount)
         applyFrame(size: size, animated: animated)
     }
 
@@ -203,8 +203,11 @@ struct IslandRootView: View {
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onTapGesture { controller.toggle() }
         .environment(\.colorScheme, .dark)
-        .onChange(of: store.enabledSources) { _, sources in
-            controller.relayout(sourceCount: sources.count, animated: true)
+        .onChange(of: store.enabledSources) { _, _ in
+            controller.relayout(rowCount: store.overviewRowCount, animated: true)
+        }
+        .onChange(of: store.overviewRowCount) { _, count in
+            controller.relayout(rowCount: count, animated: true)
         }
     }
 }

@@ -233,6 +233,60 @@ public final class TokensCollector: @unchecked Sendable {
         )
     }
 
+    /// Group Codex usage by model (sol / luna / terra / other) for overview rows.
+    public func modelStatistics(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [ModelUsageBreakdown] {
+        pruneEvents(now: now)
+        let todayStart = calendar.startOfDay(for: now)
+        let hourStart = now.addingTimeInterval(-3600)
+        let dayStart = now.addingTimeInterval(-24 * 3600)
+
+        var byKey: [String: (modelID: String, today: UsageMetrics, hour: UsageMetrics, day: UsageMetrics)] = [:]
+
+        for event in events {
+            let key = shortModelKey(event.model)
+            let modelID = canonicalModelID(event.model)
+            var bucket = byKey[key] ?? (modelID, UsageMetrics(), UsageMetrics(), UsageMetrics())
+            if bucket.modelID.isEmpty || bucket.modelID == "other" {
+                bucket.modelID = modelID
+            }
+            let m = metrics(for: event)
+            if event.timestamp >= todayStart && event.timestamp <= now {
+                bucket.today = bucket.today + m
+            }
+            if event.timestamp >= hourStart && event.timestamp <= now {
+                bucket.hour = bucket.hour + m
+            }
+            if event.timestamp >= dayStart && event.timestamp <= now {
+                bucket.day = bucket.day + m
+            }
+            byKey[key] = bucket
+        }
+
+        return byKey
+            .filter { $0.value.day.totalTokens > 0 || $0.value.today.totalTokens > 0 || $0.value.hour.totalTokens > 0 }
+            .map { key, value in
+                ModelUsageBreakdown(
+                    modelKey: key,
+                    modelID: value.modelID,
+                    today: value.today,
+                    lastHour: value.hour,
+                    last24Hours: value.day
+                )
+            }
+            .sorted {
+                if $0.today.totalTokens != $1.today.totalTokens {
+                    return $0.today.totalTokens > $1.today.totalTokens
+                }
+                if $0.last24Hours.totalTokens != $1.last24Hours.totalTokens {
+                    return $0.last24Hours.totalTokens > $1.last24Hours.totalTokens
+                }
+                return $0.modelKey < $1.modelKey
+            }
+    }
+
     /// Bucket events into consecutive minute points (zeros filled) for the last `minutes` minutes.
     public func minuteSeries(now: Date = Date(), minutes: Int = 60) -> [MinuteUsagePoint] {
         pruneEvents(now: now)
@@ -773,8 +827,14 @@ public final class TokensCollector: @unchecked Sendable {
         model == "gpt-5.6" ? "gpt-5.6-sol" : model
     }
 
+    private func canonicalModelID(_ model: String) -> String {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "other" }
+        return alias(trimmed.lowercased())
+    }
+
     private func shortModelKey(_ model: String) -> String {
-        switch alias(model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+        switch canonicalModelID(model) {
         case "gpt-5.6-sol":
             return "sol"
         case "gpt-5.6-terra":

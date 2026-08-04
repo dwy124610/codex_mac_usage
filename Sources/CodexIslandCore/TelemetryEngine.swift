@@ -33,6 +33,7 @@ public struct TelemetryEngine: Sendable {
     public func pollSource(now: Date = Date()) -> SourceSnapshot {
         let (usage, minuteUsage, hourSummary, tokensHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
         let usageStatistics = tokens.statistics(now: now)
+        let modelBreakdowns = tokens.modelStatistics(now: now)
         let (historyQuota, historyQuotaHealth) = QuotaCollector.read(
             fileURL: paths.codexBarHistory,
             now: now
@@ -48,6 +49,7 @@ public struct TelemetryEngine: Sendable {
             minuteUsage: minuteUsage,
             hourSummary: hourSummary,
             usageStatistics: usageStatistics,
+            modelBreakdowns: modelBreakdowns,
             tasks: tasks,
             health: [quotaHealth, tokensHealth, tasksHealth]
         )

@@ -16,6 +16,21 @@ struct CompactIslandView: View {
     }
 }
 
+/// One overview table row: whole source, or a Codex model split.
+private enum OverviewRowItem: Identifiable {
+    case source(UsageSource)
+    case model(source: UsageSource, breakdown: ModelUsageBreakdown, isFirst: Bool)
+
+    var id: String {
+        switch self {
+        case .source(let source):
+            return "source-\(source.rawValue)"
+        case .model(let source, let breakdown, _):
+            return "model-\(source.rawValue)-\(breakdown.modelKey)"
+        }
+    }
+}
+
 /// The stable overview shared verbatim by compact and expanded states.
 struct UsageOverviewView: View {
     @ObservedObject var store: IslandStore
@@ -23,6 +38,7 @@ struct UsageOverviewView: View {
     var body: some View {
         let snapshot = store.snapshot
         let sources = overviewSources
+        let rows = overviewRows
         let allUnavailable = sources.allSatisfy {
             !usageAvailable(snapshot.sources[$0])
         }
@@ -39,18 +55,28 @@ struct UsageOverviewView: View {
                     Spacer(minLength: 0)
                 }
                 overviewHeader
-                if sources.isEmpty {
+                if rows.isEmpty {
                     Text("未启用数据源")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(IslandTheme.muted.opacity(0.7))
                         .frame(maxWidth: .infinity, minHeight: 36, alignment: .center)
                         .islandReadable()
                 } else {
-                    ForEach(sources, id: \.self) { source in
-                        sourceRow(
-                            source: source,
-                            snapshot: snapshot.sources[source]
-                        )
+                    ForEach(rows) { row in
+                        switch row {
+                        case .source(let source):
+                            sourceRow(
+                                source: source,
+                                snapshot: snapshot.sources[source]
+                            )
+                        case .model(let source, let breakdown, let isFirst):
+                            modelRow(
+                                source: source,
+                                breakdown: breakdown,
+                                snapshot: snapshot.sources[source],
+                                isFirst: isFirst
+                            )
+                        }
                     }
                 }
             }
@@ -156,29 +182,55 @@ struct UsageOverviewView: View {
         store.enabledSources
     }
 
+    /// Source rows, with Codex expanded into model rows when breakdown is available.
+    private var overviewRows: [OverviewRowItem] {
+        var rows: [OverviewRowItem] = []
+        for source in overviewSources {
+            let snapshot = store.snapshot.sources[source]
+            if source == .codex,
+               let models = snapshot?.modelBreakdowns,
+               !models.isEmpty {
+                for (index, model) in models.enumerated() {
+                    rows.append(.model(source: source, breakdown: model, isFirst: index == 0))
+                }
+            } else {
+                rows.append(.source(source))
+            }
+        }
+        return rows
+    }
+
     private var overviewMinHeight: CGFloat {
-        let count = max(1, overviewSources.count)
+        let count = max(1, overviewRows.count)
         // +22 for top-left close/restart control row
-        return max(112, 62 + CGFloat(count) * 26)
+        return max(112, 62 + CGFloat(count) * 28)
     }
 
     private var dividerHeight: CGFloat {
-        switch overviewSources.count {
+        switch overviewRows.count {
         case 0, 1: 90
         case 2: 114
-        default: 136
+        case 3: 136
+        default: min(180, 90 + CGFloat(overviewRows.count) * 26)
+        }
+    }
+
+    private var showsModelRows: Bool {
+        overviewRows.contains {
+            if case .model = $0 { return true }
+            return false
         }
     }
 
     private var overviewHeader: some View {
         HStack(spacing: 4) {
-            Text("来源")
-                .frame(width: 28, alignment: .leading)
-            header("近1h", width: 68)
-            header("今日", width: 68)
-            header("近24h", width: 68)
-            header("周重置", width: 64)
-            header("任务", width: 30)
+            Text(showsModelRows ? "模型" : "来源")
+                .frame(width: 36, alignment: .leading)
+            header("近1h", width: 72)
+            header("今日", width: 72)
+            header("近24h", width: 72)
+            header(showsModelRows ? "占比/周" : "周重置", width: 52)
+            header("任务", width: 28)
         }
         .font(.system(size: 8, weight: .semibold))
         .foregroundStyle(IslandTheme.muted.opacity(0.66))
@@ -196,8 +248,7 @@ struct UsageOverviewView: View {
         let available = usageAvailable(snapshot)
         let statistics = snapshot?.usageStatistics ?? .empty
         let color = sourceColor(source)
-        let quotaOK = quotaAvailable(snapshot)
-        let weeklyWindow = quotaOK ? snapshot?.quota?.window(for: .weekly) : nil
+        let weeklyWindow = snapshot?.quota?.window(for: .weekly)
         let weeklyPercent = weeklyWindow?.usedPercent
         let weeklyReset = weeklyWindow?.resetsAt.flatMap { $0 > store.now ? $0 : nil }
 
@@ -211,22 +262,25 @@ struct UsageOverviewView: View {
                         .offset(x: 2, y: -2)
                 }
             }
-            .frame(width: 28, alignment: .leading)
+            .frame(width: 36, alignment: .leading)
 
             periodCell(
                 metrics: statistics.lastHour,
                 available: available,
-                color: color
+                color: color,
+                showIO: false
             )
             periodCell(
                 metrics: statistics.today,
                 available: available,
-                color: color
+                color: color,
+                showIO: false
             )
             periodCell(
                 metrics: statistics.last24Hours,
                 available: available,
-                color: color
+                color: color,
+                showIO: false
             )
 
             weekCell(
@@ -239,7 +293,82 @@ struct UsageOverviewView: View {
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundStyle(color.opacity(0.9))
                 .monospacedDigit()
-                .frame(width: 30)
+                .frame(width: 28)
+        }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 2)
+        .background(
+            color.opacity(0.055),
+            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .stroke(color.opacity(0.13), lineWidth: 0.5)
+        )
+    }
+
+    private func modelRow(
+        source: UsageSource,
+        breakdown: ModelUsageBreakdown,
+        snapshot: SourceSnapshot?,
+        isFirst: Bool
+    ) -> some View {
+        let available = usageAvailable(snapshot)
+        let color = modelColor(breakdown.modelKey, source: source)
+        let todayTotal = snapshot?.usageStatistics.today.totalTokens ?? 0
+        let share = breakdown.today.sharePercent(of: todayTotal)
+            ?? breakdown.last24Hours.sharePercent(
+                of: snapshot?.usageStatistics.last24Hours.totalTokens ?? 0
+            )
+        let weeklyWindow = isFirst ? snapshot?.quota?.window(for: .weekly) : nil
+        let weeklyPercent = weeklyWindow?.usedPercent
+        let weeklyReset = weeklyWindow?.resetsAt.flatMap { $0 > store.now ? $0 : nil }
+        let taskCount = isFirst ? (snapshot?.tasks.count ?? 0) : nil
+
+        return HStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                ModelBadge(modelKey: breakdown.modelKey, source: source)
+                if isFirst, (snapshot?.tasks.count ?? 0) > 0 {
+                    Circle()
+                        .fill(IslandTheme.healthy)
+                        .frame(width: 5, height: 5)
+                        .offset(x: 2, y: -2)
+                }
+            }
+            .frame(width: 36, alignment: .leading)
+
+            periodCell(
+                metrics: breakdown.lastHour,
+                available: available,
+                color: color,
+                showIO: true
+            )
+            periodCell(
+                metrics: breakdown.today,
+                available: available,
+                color: color,
+                showIO: true
+            )
+            periodCell(
+                metrics: breakdown.last24Hours,
+                available: available,
+                color: color,
+                showIO: true
+            )
+
+            shareWeekCell(
+                sharePercent: share,
+                weeklyPercent: weeklyPercent,
+                resetsAt: weeklyReset,
+                color: color,
+                showWeek: isFirst
+            )
+
+            Text(taskCount.map { "\($0)" } ?? "·")
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(color.opacity(taskCount == nil ? 0.35 : 0.9))
+                .monospacedDigit()
+                .frame(width: 28)
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
@@ -256,26 +385,42 @@ struct UsageOverviewView: View {
     private func periodCell(
         metrics: UsageMetrics,
         available: Bool,
-        color: Color
+        color: Color,
+        showIO: Bool
     ) -> some View {
         VStack(spacing: 0) {
-            Text(available ? ResetFormatting.tokens(metrics.totalTokens) : "—")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(color)
+            if showIO {
+                Text(available ? "入\(ResetFormatting.tokens(metrics.inputTokens))" : "入—")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+                Text(available ? "出\(ResetFormatting.tokens(metrics.outputTokens))" : "出—")
+                    .font(.system(size: 8, weight: .semibold, design: .rounded))
+                    .foregroundStyle(color.opacity(0.72))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+            } else {
+                Text(available ? ResetFormatting.tokens(metrics.totalTokens) : "—")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                Text(
+                    available
+                        ? "命中 \(ResetFormatting.hitRate(metrics.cacheHitRate))"
+                        : "命中 —"
+                )
+                .font(.system(size: 7, weight: .semibold, design: .rounded))
+                .foregroundStyle(color.opacity(0.68))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.72)
-            Text(
-                available
-                    ? "命中 \(ResetFormatting.hitRate(metrics.cacheHitRate))"
-                    : "命中 —"
-            )
-            .font(.system(size: 7, weight: .semibold, design: .rounded))
-            .foregroundStyle(color.opacity(0.68))
-            .monospacedDigit()
-            .lineLimit(1)
+            }
         }
-        .frame(width: 68)
+        .frame(width: 72)
         .islandReadable()
     }
 
@@ -299,7 +444,50 @@ struct UsageOverviewView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.75)
         }
-        .frame(width: 64)
+        .frame(width: 52)
+        .islandReadable()
+    }
+
+    private func shareWeekCell(
+        sharePercent: Double?,
+        weeklyPercent: Double?,
+        resetsAt: Date?,
+        color: Color,
+        showWeek: Bool
+    ) -> some View {
+        VStack(spacing: 0) {
+            Text(sharePercent.map { String(format: "%.0f%%", $0) } ?? "—")
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(color.opacity(0.95))
+                .monospacedDigit()
+                .lineLimit(1)
+            if showWeek {
+                if let weeklyPercent {
+                    Text("周\(String(format: "%.0f%%", weeklyPercent))")
+                        .font(.system(size: 7, weight: .semibold, design: .rounded))
+                        .foregroundStyle(color.opacity(0.68))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                } else if let resetsAt {
+                    Text(ResetFormatting.countdownCompact(resetsAt, now: store.now))
+                        .font(.system(size: 7, weight: .semibold, design: .rounded))
+                        .foregroundStyle(color.opacity(0.68))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                } else {
+                    Text("周—")
+                        .font(.system(size: 7, weight: .semibold, design: .rounded))
+                        .foregroundStyle(color.opacity(0.5))
+                }
+            } else {
+                Text("·")
+                    .font(.system(size: 7, weight: .semibold, design: .rounded))
+                    .foregroundStyle(color.opacity(0.3))
+            }
+        }
+        .frame(width: 52)
         .islandReadable()
     }
 
@@ -310,15 +498,20 @@ struct UsageOverviewView: View {
         }?.status != .error
     }
 
-    private func quotaAvailable(_ snapshot: SourceSnapshot?) -> Bool {
-        true  // always show last known quota (via retainingSuccessfulData on stale)
-    }
-
     private func sourceColor(_ source: UsageSource) -> Color {
         switch source {
         case .codex: IslandTheme.goldBright
         case .opencode: IslandTheme.openCode
         case .grok: IslandTheme.grok
+        }
+    }
+
+    private func modelColor(_ key: String, source: UsageSource) -> Color {
+        switch key.lowercased() {
+        case "sol": return IslandTheme.goldBright
+        case "luna": return IslandTheme.violet
+        case "terra": return IslandTheme.healthy
+        default: return sourceColor(source).opacity(0.9)
         }
     }
 }

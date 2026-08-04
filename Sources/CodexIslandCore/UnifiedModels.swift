@@ -181,6 +181,72 @@ public struct SourceUsageStatistics: Equatable, Sendable {
     }
 }
 
+/// Per-model rollup for a single usage source (currently Codex).
+public struct ModelUsageBreakdown: Equatable, Identifiable, Sendable {
+    /// Short display key: sol / luna / terra / other.
+    public var modelKey: String
+    /// Canonical model id, e.g. `gpt-5.6-sol`.
+    public var modelID: String
+    public var today: UsageMetrics
+    public var lastHour: UsageMetrics
+    public var last24Hours: UsageMetrics
+
+    public var id: String { modelKey }
+
+    public init(
+        modelKey: String,
+        modelID: String = "",
+        today: UsageMetrics = UsageMetrics(),
+        lastHour: UsageMetrics = UsageMetrics(),
+        last24Hours: UsageMetrics = UsageMetrics()
+    ) {
+        self.modelKey = modelKey
+        self.modelID = modelID.isEmpty ? modelKey : modelID
+        self.today = today
+        self.lastHour = lastHour
+        self.last24Hours = last24Hours
+    }
+
+    public static func merge(_ values: [ModelUsageBreakdown]) -> [ModelUsageBreakdown] {
+        var byKey: [String: ModelUsageBreakdown] = [:]
+        for item in values {
+            if let existing = byKey[item.modelKey] {
+                byKey[item.modelKey] = ModelUsageBreakdown(
+                    modelKey: item.modelKey,
+                    modelID: existing.modelID.isEmpty ? item.modelID : existing.modelID,
+                    today: existing.today + item.today,
+                    lastHour: existing.lastHour + item.lastHour,
+                    last24Hours: existing.last24Hours + item.last24Hours
+                )
+            } else {
+                byKey[item.modelKey] = item
+            }
+        }
+        return byKey.values.sorted {
+            if $0.today.totalTokens != $1.today.totalTokens {
+                return $0.today.totalTokens > $1.today.totalTokens
+            }
+            if $0.last24Hours.totalTokens != $1.last24Hours.totalTokens {
+                return $0.last24Hours.totalTokens > $1.last24Hours.totalTokens
+            }
+            return $0.modelKey < $1.modelKey
+        }
+    }
+}
+
+public extension UsageMetrics {
+    /// All input-side tokens (fresh + cache read + cache write).
+    var inputTokens: Int64 {
+        freshInputTokens + cacheReadTokens + cacheWriteTokens
+    }
+
+    /// Share of `total` as 0…100; nil when denominator is zero.
+    func sharePercent(of total: Int64) -> Double? {
+        guard total > 0 else { return nil }
+        return Double(totalTokens) * 100 / Double(total)
+    }
+}
+
 public struct TokenBreakdown: Equatable, Sendable {
     public var input: Int64
     public var output: Int64
@@ -251,6 +317,8 @@ public struct SourceSnapshot: Equatable, Sendable {
     public var minuteUsage: [MinuteUsagePoint]
     public var hourSummary: HourUsageSummary
     public var usageStatistics: SourceUsageStatistics
+    /// Model-level breakdown (Codex sol/luna/…). Empty when not computed.
+    public var modelBreakdowns: [ModelUsageBreakdown]
     public var tasks: [IslandTask]
     public var health: [CollectorHealth]
 
@@ -261,6 +329,7 @@ public struct SourceSnapshot: Equatable, Sendable {
         minuteUsage: [MinuteUsagePoint] = [],
         hourSummary: HourUsageSummary = .empty,
         usageStatistics: SourceUsageStatistics = .empty,
+        modelBreakdowns: [ModelUsageBreakdown] = [],
         tasks: [IslandTask] = [],
         health: [CollectorHealth] = []
     ) {
@@ -270,6 +339,7 @@ public struct SourceSnapshot: Equatable, Sendable {
         self.minuteUsage = minuteUsage
         self.hourSummary = hourSummary
         self.usageStatistics = usageStatistics
+        self.modelBreakdowns = modelBreakdowns
         self.tasks = tasks
         self.health = health
     }
@@ -331,6 +401,9 @@ public struct SourceSnapshot: Equatable, Sendable {
             ),
             usageStatistics: SourceUsageStatistics.merge(
                 snapshots.map(\.usageStatistics)
+            ),
+            modelBreakdowns: ModelUsageBreakdown.merge(
+                snapshots.flatMap(\.modelBreakdowns)
             ),
             tasks: tasksByID.values.sorted {
                 if $0.lastActivityAt != $1.lastActivityAt {
@@ -516,6 +589,7 @@ public struct UnifiedSnapshot: Equatable, Sendable {
                 retained.minuteUsage = old.minuteUsage
                 retained.hourSummary = old.hourSummary
                 retained.usageStatistics = old.usageStatistics
+                retained.modelBreakdowns = old.modelBreakdowns
             }
             if current.health.contains(where: {
                 $0.collector == .quota && $0.status == .error
