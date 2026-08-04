@@ -64,9 +64,10 @@ public final class TokensCollector: @unchecked Sendable {
         var quotaEvents: [QuotaWindowKind: QuotaEvent]?
     }
 
-    // Version 3 adds persisted session rate-limit snapshots. Rebuild once so an
-    // existing v2 index cannot hide quota events that were already read.
-    private static let tokenSemanticsVersion = 3
+    // Version 4: file identity uses inode only (not device:inode). APFS volume
+    // remounts flipped the device id and split long-lived luna/sol sessions into
+    // duplicate identities. Inode alone still survives sessions→archived moves.
+    private static let tokenSemanticsVersion = 4
 
     public init(indexURL: URL? = nil) {
         self.indexURL = indexURL
@@ -436,6 +437,14 @@ public final class TokensCollector: @unchecked Sendable {
         if state.offset > size {
             state = FileState()
         }
+        // Long-lived sessions often only emit turn_context occasionally. After
+        // restart we resume mid-file — recover the last known model so luna/sol
+        // token_count lines without a model field are not dumped into "other".
+        if state.model.isEmpty, state.offset > 0 {
+            if let recovered = recoverModel(file: file, before: state.offset) {
+                state.model = recovered
+            }
+        }
         let (lines, newOffset) = try LineReader.readNewLines(file: file, startOffset: state.offset)
         for line in lines {
             processLine(line, state: &state, now: now)
@@ -447,12 +456,45 @@ public final class TokensCollector: @unchecked Sendable {
     }
 
     private func fileIdentity(_ file: URL) throws -> String {
+        // Inode-only: survives sessions → archived_sessions moves (same inode),
+        // and avoids the APFS device-id flip that previously created
+        // `16777232:inode` + `16777233:inode` for the same long-lived file.
         let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
-        if let device = attrs[.systemNumber] as? NSNumber,
-           let inode = attrs[.systemFileNumber] as? NSNumber {
-            return "\(device.uint64Value):\(inode.uint64Value)"
+        if let inode = attrs[.systemFileNumber] as? NSNumber {
+            return "inode:\(inode.uint64Value)"
         }
-        return "path:\(file.standardizedFileURL.path)"
+        return "path:\(file.resolvingSymlinksInPath().standardizedFileURL.path)"
+    }
+
+    /// Scan the last ~512KB before `offset` for the most recent turn_context model.
+    private func recoverModel(file: URL, before offset: UInt64) -> String? {
+        let window: UInt64 = 512 * 1024
+        let start = offset > window ? offset - window : 0
+        guard
+            let handle = try? FileHandle(forReadingFrom: file)
+        else { return nil }
+        defer { try? handle.close() }
+        do {
+            try handle.seek(toOffset: start)
+            let length = Int(offset - start)
+            guard length > 0 else { return nil }
+            let data = handle.readData(ofLength: length)
+            let text = String(decoding: data, as: UTF8.self)
+            var lastModel: String?
+            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                guard
+                    let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                    (obj["type"] as? String) == "turn_context",
+                    let payload = obj["payload"] as? [String: Any],
+                    let model = payload["model"] as? String,
+                    !model.isEmpty
+                else { continue }
+                lastModel = alias(model)
+            }
+            return lastModel
+        } catch {
+            return nil
+        }
     }
 
     private func processLine(_ line: Data, state: inout FileState, now: Date) {
@@ -466,7 +508,8 @@ public final class TokensCollector: @unchecked Sendable {
                 flushBurst(state: &state, now: now)
                 state.generation = gen
                 state.previous = nil
-                state.model = ""
+                // Keep model: subagent / generation switches often omit a fresh
+                // turn_context model field, which previously dumped usage into "other".
             }
         }
 
@@ -824,13 +867,18 @@ public final class TokensCollector: @unchecked Sendable {
     }
 
     private func alias(_ model: String) -> String {
-        model == "gpt-5.6" ? "gpt-5.6-sol" : model
+        let lower = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.isEmpty { return "" }
+        if lower == "gpt-5.6" || lower == "gpt-5.6-sol" { return "gpt-5.6-sol" }
+        if lower.contains("luna") { return "gpt-5.6-luna" }
+        if lower.contains("terra") { return "gpt-5.6-terra" }
+        if lower.contains("sol") { return "gpt-5.6-sol" }
+        return lower
     }
 
     private func canonicalModelID(_ model: String) -> String {
-        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return "other" }
-        return alias(trimmed.lowercased())
+        let aliased = alias(model)
+        return aliased.isEmpty ? "other" : aliased
     }
 
     private func shortModelKey(_ model: String) -> String {

@@ -436,6 +436,30 @@ struct CodexIslandSmoke {
         let shares = models.hourSummary(now: now).modelShares.map(\.model)
         n += check(shares == ["sol", "terra", "luna", "其他"], "top-three model shares \(shares)")
 
+        // Alias robustness: "…luna…" / bare gpt-5.6 map correctly via modelStatistics.
+        let aliasCheck = TokensCollector()
+        let aliasJSONL = """
+        {"timestamp":"2026-07-27T09:55:00Z","type":"turn_context","payload":{"model":"GPT-5.6-Luna-Preview"}}
+        {"timestamp":"2026-07-27T09:55:01Z","type":"event_msg","payload":{"type":"token_count","last_token_usage":{"input_tokens":80,"cached_input_tokens":40,"cache_write_input_tokens":0,"output_tokens":10,"total_tokens":90},"total_token_usage":{"input_tokens":80,"cached_input_tokens":40,"cache_write_input_tokens":0,"output_tokens":10,"total_tokens":90}}}
+        {"timestamp":"2026-07-27T09:55:02Z","type":"turn_context","payload":{"model":"gpt-5.6"}}
+        {"timestamp":"2026-07-27T09:55:03Z","type":"event_msg","payload":{"type":"token_count","last_token_usage":{"input_tokens":20,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":5,"total_tokens":25},"total_token_usage":{"input_tokens":100,"cached_input_tokens":40,"cache_write_input_tokens":0,"output_tokens":15,"total_tokens":115}}}
+        """
+        do {
+            try aliasCheck.ingestJSONL(data: Data(aliasJSONL.utf8), path: "alias.jsonl", now: now)
+        } catch {
+            return check(false, "alias ingest \(error)")
+        }
+        let aliasKeys = aliasCheck.modelStatistics(now: now).map(\.modelKey)
+        n += check(aliasKeys.contains("luna"), "alias maps *luna* → luna \(aliasKeys)")
+        n += check(aliasKeys.contains("sol"), "alias maps gpt-5.6 → sol \(aliasKeys)")
+        if let luna = aliasCheck.modelStatistics(now: now).first(where: { $0.modelKey == "luna" }) {
+            n += check(luna.today.cacheReadTokens == 40, "luna cache read tracked")
+            n += check(
+                luna.today.cacheHitRate.map { abs($0 - 0.5) < 0.01 } == true,
+                "luna hit rate ~50%"
+            )
+        }
+
         let breakdowns = models.modelStatistics(now: now)
         n += check(
             breakdowns.map(\.modelKey) == ["sol", "terra", "luna", "other"],

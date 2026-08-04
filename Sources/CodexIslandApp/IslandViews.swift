@@ -202,16 +202,18 @@ struct UsageOverviewView: View {
 
     private var overviewMinHeight: CGFloat {
         let count = max(1, overviewRows.count)
+        // Model rows are taller (入/出/命中 three lines).
+        let rowHeight: CGFloat = showsModelRows ? 36 : 28
         // +22 for top-left close/restart control row
-        return max(112, 62 + CGFloat(count) * 28)
+        return max(112, 62 + CGFloat(count) * rowHeight)
     }
 
     private var dividerHeight: CGFloat {
-        switch overviewRows.count {
-        case 0, 1: 90
-        case 2: 114
-        case 3: 136
-        default: min(180, 90 + CGFloat(overviewRows.count) * 26)
+        let count = overviewRows.count
+        let rowHeight: CGFloat = showsModelRows ? 36 : 28
+        switch count {
+        case 0, 1: return 90
+        default: return min(200, 70 + CGFloat(count) * rowHeight)
         }
     }
 
@@ -325,10 +327,13 @@ struct UsageOverviewView: View {
         let weeklyReset = weeklyWindow?.resetsAt.flatMap { $0 > store.now ? $0 : nil }
         let taskCount = isFirst ? (snapshot?.tasks.count ?? 0) : nil
 
+        // Green pulse on models with recent 1h usage (running / active).
+        let recentlyActive = available && breakdown.lastHour.totalTokens > 0
+
         return HStack(spacing: 4) {
             ZStack(alignment: .topTrailing) {
                 ModelBadge(modelKey: breakdown.modelKey, source: source)
-                if isFirst, (snapshot?.tasks.count ?? 0) > 0 {
+                if recentlyActive {
                     Circle()
                         .fill(IslandTheme.healthy)
                         .frame(width: 5, height: 5)
@@ -390,18 +395,29 @@ struct UsageOverviewView: View {
     ) -> some View {
         VStack(spacing: 0) {
             if showIO {
+                // Model rows: input / output / cache hit — three lines.
                 Text(available ? "入\(ResetFormatting.tokens(metrics.inputTokens))" : "入—")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
                     .foregroundStyle(color)
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.68)
+                    .minimumScaleFactor(0.65)
                 Text(available ? "出\(ResetFormatting.tokens(metrics.outputTokens))" : "出—")
                     .font(.system(size: 8, weight: .semibold, design: .rounded))
-                    .foregroundStyle(color.opacity(0.72))
+                    .foregroundStyle(color.opacity(0.78))
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.68)
+                    .minimumScaleFactor(0.65)
+                Text(
+                    available
+                        ? "命\(ResetFormatting.hitRate(metrics.cacheHitRate))"
+                        : "命—"
+                )
+                .font(.system(size: 7, weight: .semibold, design: .rounded))
+                .foregroundStyle(color.opacity(0.62))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
             } else {
                 Text(available ? ResetFormatting.tokens(metrics.totalTokens) : "—")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
