@@ -753,6 +753,63 @@ struct CodexIslandSmoke {
         n += check(tasks.count == 1, "tasks count \(tasks.count)")
         n += check(tasks.first?.title == "Build island", "task title")
         n += check(TitleSanitizer.sanitize("path/x") == "", "sanitize path")
+
+        // Local session fallback: recent mtime + session_index thread_name (Codex Desktop / no CodexBar).
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("codex-island-tasks-\(UUID().uuidString)", isDirectory: true)
+        let sessionsDay = tmp
+            .appendingPathComponent("sessions/2026/07/27", isDirectory: true)
+        try? FileManager.default.createDirectory(at: sessionsDay, withIntermediateDirectories: true)
+        let sessionID = "019f9f0a-d585-7e73-a19e-16c5d52d1bed"
+        let rollout = sessionsDay.appendingPathComponent(
+            "rollout-2026-07-26T23-28-35-\(sessionID).jsonl"
+        )
+        let metaLine = """
+        {"timestamp":"2026-07-26T15:28:39.753Z","type":"session_meta","payload":{"session_id":"\(sessionID)","id":"\(sessionID)","cwd":"/Users/demo/yt-erp","originator":"Codex Desktop"}}\n
+        """
+        try? metaLine.write(to: rollout, atomically: true, encoding: .utf8)
+        let attrs: [FileAttributeKey: Any] = [
+            .modificationDate: now.addingTimeInterval(-30)
+        ]
+        try? FileManager.default.setAttributes(attrs, ofItemAtPath: rollout.path)
+        let indexLine = """
+        {"id":"\(sessionID)","thread_name":"[yt-erp][PM]","updated_at":"2026-07-27T11:59:00Z"}\n
+        """
+        try? indexLine.write(
+            to: tmp.appendingPathComponent("session_index.jsonl"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let (localTasks, localHealth) = TasksCollector.collectFromLocalSessions(
+            codexHome: tmp,
+            now: now
+        )
+        n += check(localHealth.status == .ok, "local tasks health")
+        n += check(localTasks.count == 1, "local tasks count \(localTasks.count)")
+        n += check(localTasks.first?.title == "[yt-erp][PM]", "local task title \(localTasks.first?.title ?? "nil")")
+        n += check(localTasks.first?.id == sessionID, "local task id")
+        n += check(
+            TasksCollector.sessionID(from: rollout) == sessionID,
+            "session id from rollout filename"
+        )
+        // Stale mtime should not count as running.
+        try? FileManager.default.setAttributes(
+            [.modificationDate: now.addingTimeInterval(-600)],
+            ofItemAtPath: rollout.path
+        )
+        let (staleTasks, _) = TasksCollector.collectFromLocalSessions(codexHome: tmp, now: now)
+        n += check(staleTasks.isEmpty, "stale local session ignored")
+        try? FileManager.default.removeItem(at: tmp)
+
+        // Missing CLI falls back to local sessions instead of hard error.
+        let (fallbackTasks, fallbackHealth) = TasksCollector.collect(
+            cliURL: tmp.appendingPathComponent("missing-cli"),
+            codexHome: tmp,
+            now: now
+        )
+        n += check(fallbackHealth.status == .ok, "missing CLI still ok via local fallback")
+        n += check(fallbackTasks.isEmpty, "empty home yields no tasks")
+
         print("task fixtures ok")
         return n
     }

@@ -12,7 +12,7 @@ struct CompactIslandView: View {
 
     var body: some View {
         UsageOverviewView(store: store)
-            .padding(6)
+            .padding(5)
     }
 }
 
@@ -48,18 +48,14 @@ struct UsageOverviewView: View {
             allSourcesUnavailable: allUnavailable
         )
 
-        HStack(spacing: 8) {
-            VStack(spacing: 3) {
-                HStack(spacing: 4) {
-                    windowControlButtons
-                    Spacer(minLength: 0)
-                }
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 overviewHeader
                 if rows.isEmpty {
                     Text("未启用数据源")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(IslandTheme.muted.opacity(0.7))
-                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .center)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .center)
                         .islandReadable()
                 } else {
                     ForEach(rows) { row in
@@ -80,7 +76,7 @@ struct UsageOverviewView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
 
             Rectangle()
                 .fill(IslandTheme.gold.opacity(0.22))
@@ -88,23 +84,30 @@ struct UsageOverviewView: View {
 
             ZStack(alignment: .topTrailing) {
                 PetView(state: pet)
-                    .frame(width: 90, height: 90)
+                    .frame(width: 92, height: 92)
                 if snapshot.runningCount > 0 {
                     Text("\(snapshot.runningCount)")
-                        .font(.system(size: 9, weight: .black, design: .rounded))
+                        .font(.system(size: 11, weight: .black, design: .rounded))
                         .foregroundStyle(.black)
-                        .frame(minWidth: 18, minHeight: 18)
+                        .frame(minWidth: 20, minHeight: 20)
                         .background(IslandTheme.goldBright, in: Circle())
                 }
                 settingsButton
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, 2)
-                    .padding(.bottom, 2)
+                    .padding(.trailing, 1)
+                    .padding(.bottom, 1)
             }
         }
+        // Window controls overlay — no dedicated top row, reclaim left/top space.
+        .overlay(alignment: .topLeading) {
+            windowControlButtons
+                .padding(.top, 2)
+                .padding(.leading, 2)
+        }
         .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .frame(width: 468)
+        .padding(.top, 4)
+        .padding(.bottom, 5)
+        .frame(width: 512)
         .frame(minHeight: overviewMinHeight)
         .background(
             IslandTheme.card.opacity(0.72),
@@ -143,10 +146,10 @@ struct UsageOverviewView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(foreground)
-                .frame(width: 18, height: 18)
-                .background(Color.black.opacity(0.5), in: Circle())
+                .frame(width: 16, height: 16)
+                .background(Color.black.opacity(0.55), in: Circle())
                 .overlay(
                     Circle()
                         .stroke(IslandTheme.gold.opacity(0.28), lineWidth: 0.6)
@@ -163,9 +166,9 @@ struct UsageOverviewView: View {
             store.openSettings()
         } label: {
             Image(systemName: "gearshape.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(IslandTheme.goldSoft.opacity(0.92))
-                .frame(width: 22, height: 22)
+                .frame(width: 24, height: 24)
                 .background(Color.black.opacity(0.45), in: Circle())
                 .overlay(
                     Circle()
@@ -203,17 +206,17 @@ struct UsageOverviewView: View {
     private var overviewMinHeight: CGFloat {
         let count = max(1, overviewRows.count)
         // Model rows are taller (入/出/命中 three lines).
-        let rowHeight: CGFloat = showsModelRows ? 36 : 28
-        // +22 for top-left close/restart control row
-        return max(112, 62 + CGFloat(count) * rowHeight)
+        let rowHeight: CGFloat = showsModelRows ? 44 : 32
+        // Header ~18pt; no separate control row.
+        return max(100, 28 + CGFloat(count) * rowHeight)
     }
 
     private var dividerHeight: CGFloat {
         let count = overviewRows.count
-        let rowHeight: CGFloat = showsModelRows ? 36 : 28
+        let rowHeight: CGFloat = showsModelRows ? 44 : 32
         switch count {
-        case 0, 1: return 90
-        default: return min(200, 70 + CGFloat(count) * rowHeight)
+        case 0, 1: return 92
+        default: return min(220, 56 + CGFloat(count) * rowHeight)
         }
     }
 
@@ -226,16 +229,18 @@ struct UsageOverviewView: View {
 
     private var overviewHeader: some View {
         HStack(spacing: 4) {
+            // Leave a little room so overlaid window controls don't cover the label.
             Text(showsModelRows ? "模型" : "来源")
-                .frame(width: 36, alignment: .leading)
-            header("近1h", width: 72)
-            header("今日", width: 72)
-            header("近24h", width: 72)
-            header(showsModelRows ? "占比/周" : "周重置", width: 52)
-            header("任务", width: 28)
+                .frame(width: 48, alignment: .trailing)
+                .padding(.leading, 18)
+            header("近1h", width: 80)
+            header("今日", width: 80)
+            header("近24h", width: 80)
+            header(showsModelRows ? "占比/周" : "周重置", width: 56)
+            header("任务", width: 32)
         }
-        .font(.system(size: 8, weight: .semibold))
-        .foregroundStyle(IslandTheme.muted.opacity(0.66))
+        .font(.system(size: 10, weight: .semibold))
+        .foregroundStyle(IslandTheme.muted.opacity(0.78))
     }
 
     private func header(_ text: String, width: CGFloat) -> some View {
@@ -260,11 +265,11 @@ struct UsageOverviewView: View {
                 if (snapshot?.tasks.count ?? 0) > 0 {
                     Circle()
                         .fill(IslandTheme.healthy)
-                        .frame(width: 5, height: 5)
+                        .frame(width: 6, height: 6)
                         .offset(x: 2, y: -2)
                 }
             }
-            .frame(width: 36, alignment: .leading)
+            .frame(width: 66, alignment: .leading)
 
             periodCell(
                 metrics: statistics.lastHour,
@@ -292,13 +297,13 @@ struct UsageOverviewView: View {
             )
 
             Text(snapshot.map { "\($0.tasks.count)" } ?? "—")
-                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundStyle(color.opacity(0.9))
                 .monospacedDigit()
-                .frame(width: 28)
+                .frame(width: 32)
         }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
         .background(
             color.opacity(0.055),
             in: RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -336,11 +341,11 @@ struct UsageOverviewView: View {
                 if recentlyActive {
                     Circle()
                         .fill(IslandTheme.healthy)
-                        .frame(width: 5, height: 5)
+                        .frame(width: 6, height: 6)
                         .offset(x: 2, y: -2)
                 }
             }
-            .frame(width: 36, alignment: .leading)
+            .frame(width: 66, alignment: .leading)
 
             periodCell(
                 metrics: breakdown.lastHour,
@@ -370,13 +375,13 @@ struct UsageOverviewView: View {
             )
 
             Text(taskCount.map { "\($0)" } ?? "·")
-                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundStyle(color.opacity(taskCount == nil ? 0.35 : 0.9))
                 .monospacedDigit()
-                .frame(width: 28)
+                .frame(width: 32)
         }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
         .background(
             color.opacity(0.055),
             in: RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -393,34 +398,34 @@ struct UsageOverviewView: View {
         color: Color,
         showIO: Bool
     ) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 1) {
             if showIO {
                 // Model rows: input / output / cache hit — three lines.
                 Text(available ? "入\(ResetFormatting.tokens(metrics.inputTokens))" : "入—")
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(color)
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.7)
                 Text(available ? "出\(ResetFormatting.tokens(metrics.outputTokens))" : "出—")
-                    .font(.system(size: 8, weight: .semibold, design: .rounded))
-                    .foregroundStyle(color.opacity(0.78))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(color.opacity(0.82))
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.7)
                 Text(
                     available
                         ? "命\(ResetFormatting.hitRate(metrics.cacheHitRate))"
                         : "命—"
                 )
-                .font(.system(size: 7, weight: .semibold, design: .rounded))
-                .foregroundStyle(color.opacity(0.62))
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .foregroundStyle(color.opacity(0.68))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.7)
             } else {
                 Text(available ? ResetFormatting.tokens(metrics.totalTokens) : "—")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundStyle(color)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -430,13 +435,13 @@ struct UsageOverviewView: View {
                         ? "命中 \(ResetFormatting.hitRate(metrics.cacheHitRate))"
                         : "命中 —"
                 )
-                .font(.system(size: 7, weight: .semibold, design: .rounded))
-                .foregroundStyle(color.opacity(0.68))
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .foregroundStyle(color.opacity(0.72))
                 .monospacedDigit()
                 .lineLimit(1)
             }
         }
-        .frame(width: 72)
+        .frame(width: 80)
         .islandReadable()
     }
 
@@ -445,22 +450,22 @@ struct UsageOverviewView: View {
         resetsAt: Date?,
         color: Color
     ) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 1) {
             Text(percent.map { String(format: "%.0f%%", $0) } ?? "—")
-                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundStyle(color.opacity(0.95))
                 .monospacedDigit()
                 .lineLimit(1)
             Text(
                 resetsAt.map { ResetFormatting.countdownCompact($0, now: store.now) } ?? "—"
             )
-            .font(.system(size: 7, weight: .semibold, design: .rounded))
-            .foregroundStyle(color.opacity(0.68))
+            .font(.system(size: 9, weight: .semibold, design: .rounded))
+            .foregroundStyle(color.opacity(0.72))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.75)
         }
-        .frame(width: 52)
+        .frame(width: 56)
         .islandReadable()
     }
 
@@ -471,39 +476,39 @@ struct UsageOverviewView: View {
         color: Color,
         showWeek: Bool
     ) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 1) {
             Text(sharePercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundStyle(color.opacity(0.95))
                 .monospacedDigit()
                 .lineLimit(1)
             if showWeek {
                 if let weeklyPercent {
                     Text("周\(String(format: "%.0f%%", weeklyPercent))")
-                        .font(.system(size: 7, weight: .semibold, design: .rounded))
-                        .foregroundStyle(color.opacity(0.68))
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundStyle(color.opacity(0.72))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 } else if let resetsAt {
                     Text(ResetFormatting.countdownCompact(resetsAt, now: store.now))
-                        .font(.system(size: 7, weight: .semibold, design: .rounded))
-                        .foregroundStyle(color.opacity(0.68))
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundStyle(color.opacity(0.72))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 } else {
                     Text("周—")
-                        .font(.system(size: 7, weight: .semibold, design: .rounded))
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
                         .foregroundStyle(color.opacity(0.5))
                 }
             } else {
                 Text("·")
-                    .font(.system(size: 7, weight: .semibold, design: .rounded))
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
                     .foregroundStyle(color.opacity(0.3))
             }
         }
-        .frame(width: 52)
+        .frame(width: 56)
         .islandReadable()
     }
 
@@ -544,7 +549,7 @@ struct ExpandedIslandView: View {
                 .clipped()
 
             ExpandedTasksView(snapshot: store.snapshot)
-                .frame(height: 102)
+                .frame(height: 110)
         }
         .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -559,16 +564,16 @@ struct ExpandedTasksView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
                 Text("正在执行")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(IslandTheme.muted)
                 if !runningTasks.isEmpty {
                     Text("\(runningTasks.count)")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(IslandTheme.goldBright)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(IslandTheme.gold.opacity(0.2), in: Capsule())
                 }
@@ -577,7 +582,7 @@ struct ExpandedTasksView: View {
 
             if runningTasks.isEmpty {
                 Text("暂无运行中的任务")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(IslandTheme.muted.opacity(0.6))
                     .islandReadable()
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .center)
@@ -588,8 +593,8 @@ struct ExpandedTasksView: View {
                 }
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
             IslandTheme.card.opacity(0.72),
@@ -603,20 +608,20 @@ struct ExpandedTasksView: View {
 
     private func taskRow(_ task: IslandTask) -> some View {
         let color = sourceColor(task.source)
-        return HStack(spacing: 4) {
+        return HStack(spacing: 5) {
             Circle()
                 .fill(IslandTheme.healthy)
-                .frame(width: 5, height: 5)
+                .frame(width: 6, height: 6)
             SourceBadge(source: task.source)
             Text(task.title.isEmpty ? String(task.id.prefix(8)) : task.title)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .islandReadable()
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
         .background(
             color.opacity(0.06),
             in: RoundedRectangle(cornerRadius: 5, style: .continuous)

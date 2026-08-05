@@ -11,8 +11,8 @@ final class NotchController {
     private var trackingTimer: Timer?
 
     /// Fallback until SwiftUI reports intrinsic compact size.
-    private var compactIntrinsic = CGSize(width: 480, height: 92)
-    private let panelWidth: CGFloat = 480
+    private var compactIntrinsic = CGSize(width: 524, height: 112)
+    private let panelWidth: CGFloat = 524
     private let compactPadding = CGSize(width: 0, height: 2)
 
     init(store: IslandStore) {
@@ -112,11 +112,10 @@ final class NotchController {
     /// Expanded height grows with overview rows; chart + tasks stay fixed.
     private func expandedHeight(rowCount: Int) -> CGFloat {
         let count = max(1, rowCount)
-        // Overview: control row + header + rows + padding ≈ matches UsageOverviewView layout.
-        // Model rows use ~36pt (入/出/命中); keep a little headroom.
-        let overview: CGFloat = 74 + CGFloat(count) * 36
+        // Overview: header + model rows (~44pt 入/出/命中) + padding; controls are overlaid.
+        let overview: CGFloat = 40 + CGFloat(count) * 44
         let chart: CGFloat = 210
-        let tasks: CGFloat = 102
+        let tasks: CGFloat = 110
         let spacing: CGFloat = 6 * 2 + 6 * 2 // VStack spacing + outer padding
         return ceil(overview + chart + tasks + spacing + 8)
     }

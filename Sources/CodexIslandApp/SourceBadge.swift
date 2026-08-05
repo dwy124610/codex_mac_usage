@@ -6,10 +6,10 @@ struct SourceBadge: View {
 
     var body: some View {
         Text(source.shortLabel)
-            .font(.system(size: 8, weight: .black, design: .rounded))
+            .font(.system(size: 10, weight: .black, design: .rounded))
             .foregroundStyle(foreground)
-            .padding(.horizontal, 3)
-            .padding(.vertical, 1)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
             .background(background, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
     }
 
@@ -37,10 +37,10 @@ struct ModelBadge: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 8, weight: .black, design: .rounded))
+            .font(.system(size: 10, weight: .black, design: .rounded))
             .foregroundStyle(color)
-            .padding(.horizontal, 3)
-            .padding(.vertical, 1)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
             .background(color.opacity(0.22), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
             .lineLimit(1)
             .minimumScaleFactor(0.7)

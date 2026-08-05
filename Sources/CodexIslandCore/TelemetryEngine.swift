@@ -18,7 +18,11 @@ public struct TelemetryEngine: Sendable {
         let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
         let quota = sessionQuota ?? historyQuota
         let quotaHealth = sessionQuotaHealth ?? historyQuotaHealth
-        let (tasks, tasksHealth) = TasksCollector.collect(cliURL: paths.codexBarCLI, now: now)
+        let (tasks, tasksHealth) = TasksCollector.collect(
+            cliURL: paths.codexBarCLI,
+            codexHome: paths.codexHome,
+            now: now
+        )
         return IslandSnapshot(
             observedAt: now,
             quota: quota,
@@ -41,7 +45,11 @@ public struct TelemetryEngine: Sendable {
         let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
         let quota = sessionQuota ?? historyQuota
         let quotaHealth = sessionQuotaHealth ?? historyQuotaHealth
-        let (tasks, tasksHealth) = TasksCollector.collect(cliURL: paths.codexBarCLI, now: now)
+        let (tasks, tasksHealth) = TasksCollector.collect(
+            cliURL: paths.codexBarCLI,
+            codexHome: paths.codexHome,
+            now: now
+        )
         return SourceSnapshot(
             source: .codex,
             quota: quota,
