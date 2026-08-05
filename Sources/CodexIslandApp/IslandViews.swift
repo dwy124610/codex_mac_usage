@@ -35,6 +35,9 @@ private enum OverviewRowItem: Identifiable {
 struct UsageOverviewView: View {
     @ObservedObject var store: IslandStore
 
+    /// Shared first-column width so header「模型」and luna/sol badges stay aligned.
+    private let nameColumnWidth: CGFloat = 48
+
     var body: some View {
         let snapshot = store.snapshot
         let sources = overviewSources
@@ -98,16 +101,15 @@ struct UsageOverviewView: View {
                     .padding(.bottom, 1)
             }
         }
-        // Window controls overlay — no dedicated top row, reclaim left/top space.
+        // Window controls float over the card chrome only — do not shift the model column.
         .overlay(alignment: .topLeading) {
             windowControlButtons
-                .padding(.top, 2)
-                .padding(.leading, 2)
+                .offset(x: -2, y: -10)
         }
         .padding(.horizontal, 6)
         .padding(.top, 4)
         .padding(.bottom, 5)
-        .frame(width: 512)
+        .frame(width: 496)
         .frame(minHeight: overviewMinHeight)
         .background(
             IslandTheme.card.opacity(0.72),
@@ -229,10 +231,8 @@ struct UsageOverviewView: View {
 
     private var overviewHeader: some View {
         HStack(spacing: 4) {
-            // Leave a little room so overlaid window controls don't cover the label.
             Text(showsModelRows ? "模型" : "来源")
-                .frame(width: 48, alignment: .trailing)
-                .padding(.leading, 18)
+                .frame(width: nameColumnWidth, alignment: .leading)
             header("近1h", width: 80)
             header("今日", width: 80)
             header("近24h", width: 80)
@@ -269,7 +269,7 @@ struct UsageOverviewView: View {
                         .offset(x: 2, y: -2)
                 }
             }
-            .frame(width: 66, alignment: .leading)
+            .frame(width: nameColumnWidth, alignment: .leading)
 
             periodCell(
                 metrics: statistics.lastHour,
@@ -345,7 +345,7 @@ struct UsageOverviewView: View {
                         .offset(x: 2, y: -2)
                 }
             }
-            .frame(width: 66, alignment: .leading)
+            .frame(width: nameColumnWidth, alignment: .leading)
 
             periodCell(
                 metrics: breakdown.lastHour,
