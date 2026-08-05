@@ -36,9 +36,7 @@ struct UsageOverviewView: View {
     @ObservedObject var store: IslandStore
 
     /// Shared first-column width so header「模型」and luna/sol badges stay fully visible.
-    private let nameColumnWidth: CGFloat = 52
-    /// In-flow gutter for close/restart — keeps model labels clear of the left edge.
-    private let controlGutterWidth: CGFloat = 40
+    private let nameColumnWidth: CGFloat = 48
 
     var body: some View {
         let snapshot = store.snapshot
@@ -53,15 +51,7 @@ struct UsageOverviewView: View {
             allSourcesUnavailable: allUnavailable
         )
 
-        HStack(alignment: .top, spacing: 6) {
-            // Close / restart live in a reserved left gutter so the model column
-            // starts further right and is never clipped or half-covered.
-            VStack(alignment: .center, spacing: 0) {
-                windowControlButtons
-                Spacer(minLength: 0)
-            }
-            .frame(width: controlGutterWidth, alignment: .top)
-
+        HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 overviewHeader
                 if rows.isEmpty {
@@ -105,17 +95,33 @@ struct UsageOverviewView: View {
                         .frame(minWidth: 20, minHeight: 20)
                         .background(IslandTheme.goldBright, in: Circle())
                 }
-                settingsButton
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, 1)
-                    .padding(.bottom, 1)
+                // Close / restart / settings clustered at bottom-right of the pet panel.
+                HStack(spacing: 4) {
+                    islandControlButton(
+                        systemName: "xmark",
+                        help: "关闭应用",
+                        foreground: Color(red: 1.0, green: 0.42, blue: 0.42)
+                    ) {
+                        store.quitApp()
+                    }
+                    islandControlButton(
+                        systemName: "arrow.clockwise",
+                        help: "重启应用",
+                        foreground: IslandTheme.goldSoft.opacity(0.95)
+                    ) {
+                        store.restartApp()
+                    }
+                    settingsButton
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 1)
+                .padding(.bottom, 1)
             }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .padding(.top, 6)
+        .padding(.horizontal, 6)
+        .padding(.top, 5)
         .padding(.bottom, 5)
-        .frame(width: 540)
+        .frame(width: 500)
         .frame(minHeight: overviewMinHeight)
         .background(
             IslandTheme.card.opacity(0.72),
@@ -127,25 +133,6 @@ struct UsageOverviewView: View {
         )
     }
 
-    private var windowControlButtons: some View {
-        HStack(spacing: 4) {
-            islandControlButton(
-                systemName: "xmark",
-                help: "关闭应用",
-                foreground: Color(red: 1.0, green: 0.42, blue: 0.42)
-            ) {
-                store.quitApp()
-            }
-            islandControlButton(
-                systemName: "arrow.clockwise",
-                help: "重启应用",
-                foreground: IslandTheme.goldSoft.opacity(0.95)
-            ) {
-                store.restartApp()
-            }
-        }
-    }
-
     private func islandControlButton(
         systemName: String,
         help: String,
@@ -154,9 +141,9 @@ struct UsageOverviewView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 8, weight: .bold))
+                .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(foreground)
-                .frame(width: 16, height: 16)
+                .frame(width: 18, height: 18)
                 .background(Color.black.opacity(0.55), in: Circle())
                 .overlay(
                     Circle()
@@ -174,9 +161,9 @@ struct UsageOverviewView: View {
             store.openSettings()
         } label: {
             Image(systemName: "gearshape.fill")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(IslandTheme.goldSoft.opacity(0.92))
-                .frame(width: 24, height: 24)
+                .frame(width: 18, height: 18)
                 .background(Color.black.opacity(0.45), in: Circle())
                 .overlay(
                     Circle()
