@@ -35,8 +35,10 @@ private enum OverviewRowItem: Identifiable {
 struct UsageOverviewView: View {
     @ObservedObject var store: IslandStore
 
-    /// Shared first-column width so header「模型」and luna/sol badges stay aligned.
-    private let nameColumnWidth: CGFloat = 48
+    /// Shared first-column width so header「模型」and luna/sol badges stay fully visible.
+    private let nameColumnWidth: CGFloat = 52
+    /// In-flow gutter for close/restart — keeps model labels clear of the left edge.
+    private let controlGutterWidth: CGFloat = 40
 
     var body: some View {
         let snapshot = store.snapshot
@@ -51,7 +53,15 @@ struct UsageOverviewView: View {
             allSourcesUnavailable: allUnavailable
         )
 
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 6) {
+            // Close / restart live in a reserved left gutter so the model column
+            // starts further right and is never clipped or half-covered.
+            VStack(alignment: .center, spacing: 0) {
+                windowControlButtons
+                Spacer(minLength: 0)
+            }
+            .frame(width: controlGutterWidth, alignment: .top)
+
             VStack(alignment: .leading, spacing: 4) {
                 overviewHeader
                 if rows.isEmpty {
@@ -101,15 +111,11 @@ struct UsageOverviewView: View {
                     .padding(.bottom, 1)
             }
         }
-        // Window controls float over the card chrome only — do not shift the model column.
-        .overlay(alignment: .topLeading) {
-            windowControlButtons
-                .offset(x: -2, y: -10)
-        }
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .padding(.top, 6)
         .padding(.bottom, 5)
-        .frame(width: 496)
+        .frame(width: 540)
         .frame(minHeight: overviewMinHeight)
         .background(
             IslandTheme.card.opacity(0.72),
