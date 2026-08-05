@@ -37,6 +37,8 @@ struct UsageOverviewView: View {
 
     /// Shared first-column width so header「模型」and luna/sol badges stay fully visible.
     private let nameColumnWidth: CGFloat = 48
+    /// Inset so the name column clears the card's left rounded clip (only this column shifts right).
+    private let nameColumnLeading: CGFloat = 12
 
     var body: some View {
         let snapshot = store.snapshot
@@ -121,7 +123,7 @@ struct UsageOverviewView: View {
         .padding(.horizontal, 6)
         .padding(.top, 5)
         .padding(.bottom, 5)
-        .frame(width: 500)
+        .frame(width: 512)
         .frame(minHeight: overviewMinHeight)
         .background(
             IslandTheme.card.opacity(0.72),
@@ -226,6 +228,7 @@ struct UsageOverviewView: View {
         HStack(spacing: 4) {
             Text(showsModelRows ? "模型" : "来源")
                 .frame(width: nameColumnWidth, alignment: .leading)
+                .padding(.leading, nameColumnLeading)
             header("近1h", width: 80)
             header("今日", width: 80)
             header("近24h", width: 80)
@@ -263,6 +266,7 @@ struct UsageOverviewView: View {
                 }
             }
             .frame(width: nameColumnWidth, alignment: .leading)
+            .padding(.leading, nameColumnLeading)
 
             periodCell(
                 metrics: statistics.lastHour,
@@ -339,6 +343,7 @@ struct UsageOverviewView: View {
                 }
             }
             .frame(width: nameColumnWidth, alignment: .leading)
+            .padding(.leading, nameColumnLeading)
 
             periodCell(
                 metrics: breakdown.lastHour,
