@@ -111,4 +111,4 @@ swift run CodexIslandSmoke
 
 ## License
 
-TBD (to be added before open-sourcing).
+[Apache-2.0](LICENSE) © Codex Island contributors

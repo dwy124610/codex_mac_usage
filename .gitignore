@@ -5,3 +5,8 @@ dist/
 .DS_Store
 *.xcodeproj
 xcuserdata/
+.env
+.env.*
+auth.json
+*.pem
+*.key

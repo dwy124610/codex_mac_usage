@@ -111,4 +111,4 @@ swift run CodexIslandSmoke
 
 ## License
 
-待定（开源前补充）。
+[Apache License 2.0](LICENSE)
