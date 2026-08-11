@@ -1,8 +1,8 @@
 import Foundation
-import CodexIslandCore
+import CodexUsageCore
 
 @main
-struct CodexIslandSmoke {
+struct CodexUsageSmoke {
     static func main() async throws {
         var failures = 0
         failures += runQuotaTests()
@@ -26,12 +26,12 @@ struct CodexIslandSmoke {
         if shouldRunOpenCodeLiveSmoke() {
             failures += runOpenCodeLiveSmoke()
         } else {
-            print("OpenCode live smoke skipped (set CODEX_ISLAND_RUN_OPENCODE_LIVE=1 to enable)")
+            print("OpenCode live smoke skipped (set CODEX_USAGE_RUN_OPENCODE_LIVE=1 to enable)")
         }
         if shouldRunLiveSmoke() {
             failures += runLiveSmoke()
         } else {
-            print("Environment live smoke skipped (set CODEX_ISLAND_RUN_LIVE=1 to enable)")
+            print("Environment live smoke skipped (set CODEX_USAGE_RUN_LIVE=1 to enable)")
         }
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s)\n", stderr)
@@ -49,13 +49,13 @@ struct CodexIslandSmoke {
     static func shouldRunOpenCodeLiveSmoke(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Bool {
-        environment["CODEX_ISLAND_RUN_OPENCODE_LIVE"] == "1"
+        environment["CODEX_USAGE_RUN_OPENCODE_LIVE"] == "1"
     }
 
     static func shouldRunLiveSmoke(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Bool {
-        environment["CODEX_ISLAND_RUN_LIVE"] == "1"
+        environment["CODEX_USAGE_RUN_LIVE"] == "1"
     }
 
     static func runQuotaTests() -> Int {
@@ -345,14 +345,14 @@ struct CodexIslandSmoke {
         var n = 0
         let now = ISO8601Parsing.date(from: "2026-07-29T02:00:00Z")!
         let minute = now.addingTimeInterval(-60)
-        let firstTask = IslandTask(
+        let firstTask = UsageTask(
             id: "shared",
             title: "旧标题",
             startedAt: now.addingTimeInterval(-120),
             lastActivityAt: now.addingTimeInterval(-90),
             source: .opencode
         )
-        let newerTask = IslandTask(
+        let newerTask = UsageTask(
             id: "shared",
             title: "新标题",
             startedAt: now.addingTimeInterval(-120),
@@ -852,7 +852,7 @@ struct CodexIslandSmoke {
 
         // Local session fallback: recent mtime + session_index thread_name (Codex Desktop / no CodexBar).
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codex-island-tasks-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("codex-usage-tasks-\(UUID().uuidString)", isDirectory: true)
         let sessionsDay = tmp
             .appendingPathComponent("sessions/2026/07/27", isDirectory: true)
         try? FileManager.default.createDirectory(at: sessionsDay, withIntermediateDirectories: true)
@@ -913,14 +913,14 @@ struct CodexIslandSmoke {
         var n = 0
         let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
         let codexTasks = [
-            IslandTask(
+            UsageTask(
                 id: "codex-old",
                 title: "Codex old",
                 startedAt: now.addingTimeInterval(-300),
                 lastActivityAt: now.addingTimeInterval(-40),
                 source: .codex
             ),
-            IslandTask(
+            UsageTask(
                 id: "codex-new",
                 title: "Codex new",
                 startedAt: now.addingTimeInterval(-200),
@@ -929,7 +929,7 @@ struct CodexIslandSmoke {
             ),
         ]
         let openCodeTasks = [
-            IslandTask(
+            UsageTask(
                 id: "opencode-newest",
                 title: "OpenCode newest",
                 startedAt: now.addingTimeInterval(-100),
@@ -1106,7 +1106,7 @@ struct CodexIslandSmoke {
                 estimatedUSD: 0.5
             ),
             tasks: [
-                IslandTask(
+                UsageTask(
                     id: "grok-1",
                     title: "grok-task",
                     startedAt: now.addingTimeInterval(-10),
@@ -1295,7 +1295,7 @@ struct CodexIslandSmoke {
         )
         n += check(
             shouldRunOpenCodeLiveSmoke(
-                environment: ["CODEX_ISLAND_RUN_OPENCODE_LIVE": "1"]
+                environment: ["CODEX_USAGE_RUN_OPENCODE_LIVE": "1"]
             ),
             "OpenCode live smoke requires explicit opt-in"
         )
@@ -1304,7 +1304,7 @@ struct CodexIslandSmoke {
             "environment live smoke disabled by default"
         )
         n += check(
-            shouldRunLiveSmoke(environment: ["CODEX_ISLAND_RUN_LIVE": "1"]),
+            shouldRunLiveSmoke(environment: ["CODEX_USAGE_RUN_LIVE": "1"]),
             "environment live smoke requires explicit opt-in"
         )
         let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
@@ -1546,7 +1546,7 @@ struct CodexIslandSmoke {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             throw NSError(
-                domain: "CodexIslandSmoke.SQLite",
+                domain: "CodexUsageSmoke.SQLite",
                 code: Int(process.terminationStatus)
             )
         }

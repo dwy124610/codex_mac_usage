@@ -6,7 +6,7 @@ public enum GrokTasksCollector {
         now: Date = Date(),
         grokHome: URL = GrokDefaults.grokHomeURL(),
         fileManager: FileManager = .default
-    ) -> ([IslandTask], CollectorHealth) {
+    ) -> ([UsageTask], CollectorHealth) {
         let url = grokHome.appendingPathComponent("active_sessions.json")
         guard fileManager.fileExists(atPath: url.path) else {
             return (
@@ -28,7 +28,7 @@ public enum GrokTasksCollector {
         return parse(data: data, now: now)
     }
 
-    public static func parse(data: Data, now: Date = Date()) -> ([IslandTask], CollectorHealth) {
+    public static func parse(data: Data, now: Date = Date()) -> ([UsageTask], CollectorHealth) {
         let error = CollectorHealth(
             collector: .tasks,
             status: .error,
@@ -39,7 +39,7 @@ public enum GrokTasksCollector {
             return ([], error)
         }
 
-        var tasks: [IslandTask] = []
+        var tasks: [UsageTask] = []
         for item in root {
             guard
                 let id = item["session_id"] as? String,
@@ -57,7 +57,7 @@ public enum GrokTasksCollector {
             let title = sanitized.isEmpty ? String(id.prefix(8)) : sanitized
 
             tasks.append(
-                IslandTask(
+                UsageTask(
                     id: "grok-\(id)",
                     title: title,
                     startedAt: openedAt,

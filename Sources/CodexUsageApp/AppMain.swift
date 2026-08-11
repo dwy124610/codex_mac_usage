@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 @main
-struct CodexIslandMain {
+struct CodexUsageMain {
     static func main() {
         // Second instance: exit silently. Never activate — that steals focus when a
         // LaunchAgent/login-item double-start races the already-running accessory app.
@@ -24,13 +24,13 @@ struct CodexIslandMain {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private var store: IslandStore!
-    private var notchController: NotchController?
+    private var store: UsageStore!
+    private var notchController: UsagePanelController?
     private var settingsWindow: NSWindow?
     private var hotKey: GlobalHotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        store = IslandStore()
+        store = UsageStore()
         store.openSettingsHandler = { [weak self] in
             self?.openSettings()
         }
@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.restartHandler = { [weak self] in
             self?.restart()
         }
-        notchController = NotchController(store: store)
+        notchController = UsagePanelController(store: store)
         setupStatusItem()
         store.start()
         notchController?.showCompact()
@@ -64,16 +64,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = item.button {
             button.image = NSImage(
                 systemSymbolName: "circle.hexagongrid.fill",
-                accessibilityDescription: "Codex Island"
+                accessibilityDescription: "Codex Usage"
             )
             button.image?.isTemplate = true
         }
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r"))
-        menu.addItem(NSMenuItem(title: "Expand Island", action: #selector(expandIsland), keyEquivalent: "e"))
+        menu.addItem(NSMenuItem(title: "Expand Panel", action: #selector(expandUsage), keyEquivalent: "e"))
         let toggle = NSMenuItem(
-            title: "Show / Hide Island (⌃D)",
-            action: #selector(toggleIsland),
+            title: "Show / Hide Panel (⌃D)",
+            action: #selector(toggleUsage),
             keyEquivalent: "d"
         )
         toggle.keyEquivalentModifierMask = [.control]
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Quit Codex Island", action: #selector(quit), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Codex Usage", action: #selector(quit), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item
     }
@@ -90,11 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.refreshNow()
     }
 
-    @objc private func expandIsland() {
+    @objc private func expandUsage() {
         notchController?.expand()
     }
 
-    @objc private func toggleIsland() {
+    @objc private func toggleUsage() {
         notchController?.toggleVisibility()
     }
 
@@ -103,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let view = SettingsView(store: store)
             let hosting = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: hosting)
-            window.title = "Codex Island Settings"
+            window.title = "Codex Usage Settings"
             window.styleMask = [.titled, .closable]
             window.setContentSize(NSSize(width: 480, height: 340))
             window.center()

@@ -471,7 +471,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
         )
     }
 
-    private func resolveTasks(now: Date) -> [IslandTask] {
+    private func resolveTasks(now: Date) -> [UsageTask] {
         var rows: [(messageID: String, sessionID: String, timeCreated: Int64, dataJSON: String)] = []
         if schema.level >= .v2 {
             rows = sqlite.queryRunningCandidatesV2(now: now, activeWindow: 300)
@@ -480,7 +480,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
             rows = sqlite.queryRunningCandidatesV1(now: now, activeWindow: 300)
         }
         if rows.isEmpty { return [] }
-        var results: [IslandTask] = []
+        var results: [UsageTask] = []
         let bySession = Dictionary(grouping: rows, by: { $0.sessionID })
         for (sessionID, candidates) in bySession {
             guard let latest = candidates.max(by: { $0.timeCreated < $1.timeCreated }) else { continue }
@@ -498,7 +498,7 @@ public final class OpenCodeCollector: @unchecked Sendable {
 
             let title = TitleSanitizer.sanitize(trackedSessions[sessionID]?.title ?? sessionTitleFromDB(sessionID: sessionID))
             let confidence: TaskConfidence = decoded.hasRunningTool ? .inferred : .recent
-            results.append(IslandTask(
+            results.append(UsageTask(
                 id: sessionID,
                 title: title,
                 startedAt: decoded.timestamp,

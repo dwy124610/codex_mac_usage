@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "CodexIsland",
+    name: "CodexUsage",
     platforms: [
         .macOS(.v14),
     ],
     products: [
-        .library(name: "CodexIslandCore", targets: ["CodexIslandCore"]),
-        .executable(name: "CodexIsland", targets: ["CodexIslandApp"]),
-        .executable(name: "CodexIslandSmoke", targets: ["CodexIslandSmoke"]),
+        .library(name: "CodexUsageCore", targets: ["CodexUsageCore"]),
+        .executable(name: "CodexUsage", targets: ["CodexUsageApp"]),
+        .executable(name: "CodexUsageSmoke", targets: ["CodexUsageSmoke"]),
     ],
     targets: [
         .systemLibrary(
@@ -19,22 +19,22 @@ let package = Package(
             ]
         ),
         .target(
-            name: "CodexIslandCore",
+            name: "CodexUsageCore",
             dependencies: ["CSQLite"],
-            path: "Sources/CodexIslandCore"
+            path: "Sources/CodexUsageCore"
         ),
         .executableTarget(
-            name: "CodexIslandApp",
-            dependencies: ["CodexIslandCore"],
-            path: "Sources/CodexIslandApp",
+            name: "CodexUsageApp",
+            dependencies: ["CodexUsageCore"],
+            path: "Sources/CodexUsageApp",
             resources: [
                 .copy("Resources/zhumi"),
             ]
         ),
         .executableTarget(
-            name: "CodexIslandSmoke",
-            dependencies: ["CodexIslandCore"],
-            path: "Sources/CodexIslandSmoke"
+            name: "CodexUsageSmoke",
+            dependencies: ["CodexUsageCore"],
+            path: "Sources/CodexUsageSmoke"
         ),
     ]
 )

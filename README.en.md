@@ -1,4 +1,4 @@
-# Codex Island
+# Codex Usage
 
 > A Dynamic Island-style menu bar panel for macOS — real-time quota, tokens, cost, and running tasks for Codex / OpenCode / Grok.
 
@@ -18,7 +18,7 @@
 - **Usage trends**: bucketed charts for the last 1 hour and 24 hours.
 - **Running tasks**: tracked live from local sessions.
 - **Zhumi pet**: a tiny desktop companion that reacts to collector state (idle / waiting / working / focused).
-- **Global hotkey ⌃D**: show / hide the island from anywhere.
+- **Global hotkey ⌃D**: show / hide the panel from anywhere.
 - **Launch at login**: registered automatically on first launch (disable it in Settings).
 - **Resilient collectors**: when one collector fails, the last successful data is retained; other metrics stay unaffected.
 
@@ -36,7 +36,7 @@ All data is read locally — no network access is required at runtime (pet image
 
 - **Compact (default)**: weekly usage %, reset countdown, Zhumi pet, 24h tokens / cost.
 - **Expanded (hover)**: metric cards (today / last 1h / last 24h), per-model breakdown, usage charts, running task list.
-- **Menu bar**: Refresh / Expand Island / Show-Hide Island (⌃D) / Settings… / Quit.
+- **Menu bar**: Refresh / Expand Panel / Show-Hide Panel (⌃D) / Settings… / Quit.
 
 ## Configuration
 
@@ -60,8 +60,8 @@ Click **Save & Refresh** to apply changes.
 
 ### Display
 
-- Toggles for Codex / OpenCode / Grok. Turning a source off stops its collectors immediately and hides it from the island; the panel height adapts.
-- With all sources off, the island shows the pet only.
+- Toggles for Codex / OpenCode / Grok. Turning a source off stops its collectors immediately and hides it from the panel; the panel height adapts.
+- With all sources off, the panel shows the pet only.
 
 ## Requirements
 
@@ -72,11 +72,11 @@ Click **Save & Refresh** to apply changes.
 ## Build & Run
 
 ```bash
-# Package into a .app (output: dist/CodexIsland.app)
+# Package into a .app (output: dist/CodexUsage.app)
 ./scripts/package-app.sh
 
 # Open it
-open dist/CodexIsland.app
+open dist/CodexUsage.app
 ```
 
 ### Lifecycle management
@@ -96,7 +96,7 @@ open dist/CodexIsland.app
 ### Verify
 
 ```bash
-swift run CodexIslandSmoke
+swift run CodexUsageSmoke
 ```
 
 ## Screenshots
@@ -111,4 +111,4 @@ swift run CodexIslandSmoke
 
 ## License
 
-[Apache-2.0](LICENSE) © Codex Island contributors
+[Apache-2.0](LICENSE) © Codex Usage contributors

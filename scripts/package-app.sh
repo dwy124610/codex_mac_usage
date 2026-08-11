@@ -2,9 +2,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-swift build -c release --product CodexIsland
-BIN="$ROOT/.build/release/CodexIsland"
-APP="$ROOT/dist/CodexIsland.app"
+swift build -c release --product CodexUsage
+BIN="$ROOT/.build/release/CodexUsage"
+APP="$ROOT/dist/CodexUsage.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/zhumi"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
@@ -13,11 +13,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key>
-  <string>CodexIsland</string>
+  <string>CodexUsage</string>
   <key>CFBundleIdentifier</key>
-  <string>xin.dwy520ryj.CodexIsland</string>
+  <string>xin.dwy520ryj.CodexUsage</string>
   <key>CFBundleName</key>
-  <string>Codex Island</string>
+  <string>Codex Usage</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -33,13 +33,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-cp "$BIN" "$APP/Contents/MacOS/CodexIsland"
-chmod +x "$APP/Contents/MacOS/CodexIsland"
-cp -R "$ROOT/Sources/CodexIslandApp/Resources/zhumi/." "$APP/Contents/Resources/zhumi/"
+cp "$BIN" "$APP/Contents/MacOS/CodexUsage"
+chmod +x "$APP/Contents/MacOS/CodexUsage"
+cp -R "$ROOT/Sources/CodexUsageApp/Resources/zhumi/." "$APP/Contents/Resources/zhumi/"
 # Also copy SPM resource bundle if present (Bundle.module).
-if compgen -G "$ROOT/.build/release/CodexIsland_CodexIslandApp.bundle" > /dev/null; then
-  cp -R "$ROOT/.build/release/CodexIsland_CodexIslandApp.bundle" "$APP/Contents/Resources/"
-elif compgen -G "$ROOT/.build/arm64-apple-macosx/release/CodexIsland_CodexIslandApp.bundle" > /dev/null; then
-  cp -R "$ROOT/.build/arm64-apple-macosx/release/CodexIsland_CodexIslandApp.bundle" "$APP/Contents/Resources/"
+if compgen -G "$ROOT/.build/release/CodexUsage_CodexUsageApp.bundle" > /dev/null; then
+  cp -R "$ROOT/.build/release/CodexUsage_CodexUsageApp.bundle" "$APP/Contents/Resources/"
+elif compgen -G "$ROOT/.build/arm64-apple-macosx/release/CodexUsage_CodexUsageApp.bundle" > /dev/null; then
+  cp -R "$ROOT/.build/arm64-apple-macosx/release/CodexUsage_CodexUsageApp.bundle" "$APP/Contents/Resources/"
 fi
 echo "Built $APP"

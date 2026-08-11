@@ -1,5 +1,5 @@
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 struct SourceBadge: View {
     let source: UsageSource
@@ -15,17 +15,17 @@ struct SourceBadge: View {
 
     private var foreground: Color {
         switch source {
-        case .codex: IslandTheme.goldBright
-        case .opencode: IslandTheme.openCode
-        case .grok: IslandTheme.grok
+        case .codex: UsageTheme.goldBright
+        case .opencode: UsageTheme.openCode
+        case .grok: UsageTheme.grok
         }
     }
 
     private var background: Color {
         switch source {
-        case .codex: IslandTheme.gold.opacity(0.25)
-        case .opencode: IslandTheme.openCode.opacity(0.25)
-        case .grok: IslandTheme.grok.opacity(0.25)
+        case .codex: UsageTheme.gold.opacity(0.25)
+        case .opencode: UsageTheme.openCode.opacity(0.25)
+        case .grok: UsageTheme.grok.opacity(0.25)
         }
     }
 }
@@ -56,16 +56,16 @@ struct ModelBadge: View {
     private var color: Color {
         switch modelKey.lowercased() {
         case "sol":
-            return IslandTheme.goldBright
+            return UsageTheme.goldBright
         case "luna":
-            return IslandTheme.violet
+            return UsageTheme.violet
         case "terra":
-            return IslandTheme.healthy
+            return UsageTheme.healthy
         default:
             switch source {
-            case .codex: return IslandTheme.goldSoft
-            case .opencode: return IslandTheme.openCode
-            case .grok: return IslandTheme.grok
+            case .codex: return UsageTheme.goldSoft
+            case .opencode: return UsageTheme.openCode
+            case .grok: return UsageTheme.grok
             }
         }
     }

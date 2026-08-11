@@ -1,5 +1,5 @@
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 enum SettingsTab: String, CaseIterable {
     case general = "常规"
@@ -10,7 +10,7 @@ enum SettingsTab: String, CaseIterable {
 }
 
 struct SettingsView: View {
-    @ObservedObject var store: IslandStore
+    @ObservedObject var store: UsageStore
     @State private var selectedTab: SettingsTab = .general
 
     var body: some View {

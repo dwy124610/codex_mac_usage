@@ -165,7 +165,7 @@ enum GatewayUsageFetcher {
         request.timeoutInterval = timeout
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("CodexIsland/0.2", forHTTPHeaderField: "User-Agent")
+        request.setValue("CodexUsage/0.2", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {

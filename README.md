@@ -1,4 +1,4 @@
-# Codex Island
+# Codex Usage
 
 > macOS 上的「灵动岛」——实时显示 Codex / OpenCode / Grok 的配额用量、Token 消耗、费用与运行中任务。
 
@@ -36,7 +36,7 @@
 
 - **默认（紧凑）**：周用量百分比、重置倒计时、朱米宠物、24h Token / 费用。
 - **展开（悬停）**：指标卡片（今日 / 最近 1 小时 / 24 小时）、模型拆分、趋势图、运行中任务列表。
-- **菜单栏**：Refresh / Expand Island / Show-Hide Island (⌃D) / Settings… / Quit。
+- **菜单栏**：Refresh / Expand Panel / Show-Hide Panel (⌃D) / Settings… / Quit。
 
 ## 配置说明
 
@@ -72,11 +72,11 @@
 ## 构建与运行
 
 ```bash
-# 打包为 .app（输出到 dist/CodexIsland.app）
+# 打包为 .app（输出到 dist/CodexUsage.app）
 ./scripts/package-app.sh
 
 # 打开
-open dist/CodexIsland.app
+open dist/CodexUsage.app
 ```
 
 ### 生命周期管理
@@ -96,7 +96,7 @@ open dist/CodexIsland.app
 ### 验证
 
 ```bash
-swift run CodexIslandSmoke
+swift run CodexUsageSmoke
 ```
 
 ## 截图

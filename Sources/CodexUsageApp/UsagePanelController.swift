@@ -1,11 +1,11 @@
 import AppKit
 import QuartzCore
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 @MainActor
-final class NotchController {
-    private let store: IslandStore
+final class UsagePanelController {
+    private let store: UsageStore
     private var panel: NSPanel?
     private var expanded = false
     private var trackingTimer: Timer?
@@ -15,7 +15,7 @@ final class NotchController {
     private let panelWidth: CGFloat = 524
     private let compactPadding = CGSize(width: 0, height: 2)
 
-    init(store: IslandStore) {
+    init(store: UsageStore) {
         self.store = store
     }
 
@@ -37,7 +37,7 @@ final class NotchController {
             panel.isFloatingPanel = true
             panel.becomesKeyOnlyIfNeeded = true
 
-            let root = IslandRootView(store: store, controller: self)
+            let root = UsageRootView(store: store, controller: self)
             let hosting = NSHostingView(rootView: root)
             hosting.frame = panel.contentView?.bounds ?? .zero
             hosting.autoresizingMask = [.width, .height]
@@ -46,7 +46,7 @@ final class NotchController {
         }
         setExpanded(false, animated: false)
         panel?.orderFrontRegardless()
-        store.isIslandVisible = true
+        store.isUsageVisible = true
         startHoverMonitor()
     }
 
@@ -57,7 +57,7 @@ final class NotchController {
         }
         if panel.isVisible {
             panel.orderOut(nil)
-            store.isIslandVisible = false
+            store.isUsageVisible = false
             trackingTimer?.invalidate()
             trackingTimer = nil
             expanded = false
@@ -65,7 +65,7 @@ final class NotchController {
         } else {
             setExpanded(false, animated: false)
             panel.orderFrontRegardless()
-            store.isIslandVisible = true
+            store.isUsageVisible = true
             startHoverMonitor()
         }
     }
@@ -172,17 +172,17 @@ final class NotchController {
     }
 }
 
-struct IslandRootView: View {
-    @ObservedObject var store: IslandStore
-    let controller: NotchController
+struct UsageRootView: View {
+    @ObservedObject var store: UsageStore
+    let controller: UsagePanelController
 
     var body: some View {
         ZStack {
-            IslandBackground()
+            UsageBackground()
             if store.isExpanded {
-                ExpandedIslandView(store: store)
+                ExpandedUsageView(store: store)
             } else {
-                CompactIslandView(store: store)
+                CompactUsageView(store: store)
                     .fixedSize()
                     .background(
                         GeometryReader { geo in
@@ -198,7 +198,7 @@ struct IslandRootView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(IslandTheme.gold.opacity(0.22), lineWidth: 0.7)
+                .stroke(UsageTheme.gold.opacity(0.22), lineWidth: 0.7)
         )
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onTapGesture { controller.toggle() }
@@ -212,15 +212,15 @@ struct IslandRootView: View {
     }
 }
 
-struct IslandBackground: View {
+struct UsageBackground: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
             .fill(Color.black.opacity(0.42))
             .overlay(
                 LinearGradient(
                     colors: [
-                        IslandTheme.lacquerDeep.opacity(0.35),
-                        IslandTheme.lacquerMid.opacity(0.22),
+                        UsageTheme.lacquerDeep.opacity(0.35),
+                        UsageTheme.lacquerMid.opacity(0.22),
                         Color.black.opacity(0.20),
                     ],
                     startPoint: .topLeading,

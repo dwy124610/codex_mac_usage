@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Package Codex Island and install to /Applications, then restart.
+# Package Codex Usage and install to /Applications, then restart.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 "$ROOT/scripts/package-app.sh"
 
-APP_SRC="$ROOT/dist/CodexIsland.app"
-APP_DST="/Applications/CodexIsland.app"
+APP_SRC="$ROOT/dist/CodexUsage.app"
+APP_DST="/Applications/CodexUsage.app"
 
 if [[ ! -d "$APP_SRC" ]]; then
   echo "error: missing $APP_SRC" >&2
@@ -15,11 +15,11 @@ if [[ ! -d "$APP_SRC" ]]; then
 fi
 
 # Quit running instance (LSUIElement — kill is more reliable than osascript).
-if pgrep -x CodexIsland >/dev/null 2>&1; then
-  pkill -x CodexIsland || true
+if pgrep -x CodexUsage >/dev/null 2>&1; then
+  pkill -x CodexUsage || true
   # Wait briefly for the process to exit so we can overwrite the bundle.
   for _ in $(seq 1 20); do
-    pgrep -x CodexIsland >/dev/null 2>&1 || break
+    pgrep -x CodexUsage >/dev/null 2>&1 || break
     sleep 0.1
   done
 fi

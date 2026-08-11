@@ -1,5 +1,5 @@
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 struct DataSourceHealthView: View {
     let sources: [UsageSource: SourceSnapshot]
@@ -20,16 +20,16 @@ struct DataSourceHealthView: View {
     }
 
     private func color(for source: UsageSource) -> Color {
-        guard let snap = sources[source] else { return IslandTheme.error }
+        guard let snap = sources[source] else { return UsageTheme.error }
         let allOk = snap.health.allSatisfy { $0.status == .ok }
-        return allOk ? IslandTheme.healthy : IslandTheme.error
+        return allOk ? UsageTheme.healthy : UsageTheme.error
     }
 
     private func labelColor(for source: UsageSource) -> Color {
         switch source {
-        case .codex: IslandTheme.goldSoft
-        case .opencode: IslandTheme.openCode
-        case .grok: IslandTheme.grok
+        case .codex: UsageTheme.goldSoft
+        case .opencode: UsageTheme.openCode
+        case .grok: UsageTheme.grok
         }
     }
 }

@@ -17,7 +17,7 @@ public final class SingleInstanceGuard: @unchecked Sendable {
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
         home
-            .appendingPathComponent("Library/Application Support/CodexIsland", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/CodexUsage", isDirectory: true)
             .appendingPathComponent("instance.lock")
     }
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum IslandTheme {
+enum UsageTheme {
     static let lacquerDeep = Color(red: 0.102, green: 0.055, blue: 0.024)
     static let lacquerMid = Color(red: 0.239, green: 0.141, blue: 0.063)
     static let gold = Color(red: 0.96, green: 0.80, blue: 0.34)

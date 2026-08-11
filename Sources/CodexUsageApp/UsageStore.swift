@@ -1,14 +1,14 @@
 import Foundation
 import Combine
-import CodexIslandCore
+import CodexUsageCore
 
 @MainActor
-final class IslandStore: ObservableObject {
+final class UsageStore: ObservableObject {
     @Published private(set) var snapshot: UnifiedSnapshot
     @Published private(set) var now: Date = Date()
     @Published private(set) var isCalibrating: Bool
     @Published var isExpanded: Bool = false
-    @Published var isIslandVisible: Bool = true
+    @Published var isUsageVisible: Bool = true
     @Published var pollIntervalSeconds: Double
     @Published var codexHomePath: String
     @Published var launchAtLoginEnabled: Bool
@@ -19,7 +19,7 @@ final class IslandStore: ObservableObject {
 
     private let tokensCollector: TokensCollector
     private let coordinator: UsageCoordinator
-    private let pollQueue = DispatchQueue(label: "codex.island.poll", qos: .utility)
+    private let pollQueue = DispatchQueue(label: "codex.usage.poll", qos: .utility)
     private var pollTimer: Timer?
     private var clockTimer: Timer?
     private let defaults = UserDefaults.standard
@@ -173,7 +173,7 @@ final class IslandStore: ObservableObject {
     func refreshNow() {
         let calibrating = isCalibrating
         if calibrating {
-            NSLog("codex_island_token_index_rebuild_started")
+            NSLog("codex_usage_token_index_rebuild_started")
         }
         Task { [weak self] in
             guard let self else { return }
@@ -188,12 +188,12 @@ final class IslandStore: ObservableObject {
                 let tokenHealth = codexSnap?.health.first { $0.collector == .tokens }
                 if tokenHealth?.status == .error {
                     NSLog(
-                        "codex_island_token_index_rebuild_failed error=%@ elapsed=%.3f",
+                        "codex_usage_token_index_rebuild_failed error=%@ elapsed=%.3f",
                         tokenHealth?.errorCode?.rawValue ?? "unknown",
                         elapsed
                     )
                 } else {
-                    NSLog("codex_island_token_index_rebuild_finished elapsed=%.3f", elapsed)
+                    NSLog("codex_usage_token_index_rebuild_finished elapsed=%.3f", elapsed)
                 }
             }
         }

@@ -1,8 +1,8 @@
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 struct OpenCodeSettingsView: View {
-    @ObservedObject var store: IslandStore
+    @ObservedObject var store: UsageStore
 
     var body: some View {
         Form {

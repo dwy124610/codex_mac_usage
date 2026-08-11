@@ -1,14 +1,14 @@
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 private extension View {
-    func islandReadable() -> some View {
+    func usageReadable() -> some View {
         shadow(color: .black.opacity(0.8), radius: 1.8, y: 0.7)
     }
 }
 
-struct CompactIslandView: View {
-    @ObservedObject var store: IslandStore
+struct CompactUsageView: View {
+    @ObservedObject var store: UsageStore
 
     var body: some View {
         UsageOverviewView(store: store)
@@ -33,7 +33,7 @@ private enum OverviewRowItem: Identifiable {
 
 /// The stable overview shared verbatim by compact and expanded states.
 struct UsageOverviewView: View {
-    @ObservedObject var store: IslandStore
+    @ObservedObject var store: UsageStore
 
     /// Shared first-column width so header「模型」and luna/sol badges stay fully visible.
     private let nameColumnWidth: CGFloat = 48
@@ -59,9 +59,9 @@ struct UsageOverviewView: View {
                 if rows.isEmpty {
                     Text("未启用数据源")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(IslandTheme.muted.opacity(0.7))
+                        .foregroundStyle(UsageTheme.muted.opacity(0.7))
                         .frame(maxWidth: .infinity, minHeight: 40, alignment: .center)
-                        .islandReadable()
+                        .usageReadable()
                 } else {
                     ForEach(rows) { row in
                         switch row {
@@ -84,7 +84,7 @@ struct UsageOverviewView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
 
             Rectangle()
-                .fill(IslandTheme.gold.opacity(0.22))
+                .fill(UsageTheme.gold.opacity(0.22))
                 .frame(width: 1, height: dividerHeight)
 
             ZStack(alignment: .topTrailing) {
@@ -95,21 +95,21 @@ struct UsageOverviewView: View {
                         .font(.system(size: 11, weight: .black, design: .rounded))
                         .foregroundStyle(.black)
                         .frame(minWidth: 20, minHeight: 20)
-                        .background(IslandTheme.goldBright, in: Circle())
+                        .background(UsageTheme.goldBright, in: Circle())
                 }
                 // Close / restart / settings clustered at bottom-right of the pet panel.
                 HStack(spacing: 4) {
-                    islandControlButton(
+                    usageControlButton(
                         systemName: "xmark",
                         help: "关闭应用",
                         foreground: Color(red: 1.0, green: 0.42, blue: 0.42)
                     ) {
                         store.quitApp()
                     }
-                    islandControlButton(
+                    usageControlButton(
                         systemName: "arrow.clockwise",
                         help: "重启应用",
-                        foreground: IslandTheme.goldSoft.opacity(0.95)
+                        foreground: UsageTheme.goldSoft.opacity(0.95)
                     ) {
                         store.restartApp()
                     }
@@ -126,16 +126,16 @@ struct UsageOverviewView: View {
         .frame(width: 512)
         .frame(minHeight: overviewMinHeight)
         .background(
-            IslandTheme.card.opacity(0.72),
+            UsageTheme.card.opacity(0.72),
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(IslandTheme.gold.opacity(0.15), lineWidth: 0.6)
+                .stroke(UsageTheme.gold.opacity(0.15), lineWidth: 0.6)
         )
     }
 
-    private func islandControlButton(
+    private func usageControlButton(
         systemName: String,
         help: String,
         foreground: Color,
@@ -149,12 +149,12 @@ struct UsageOverviewView: View {
                 .background(Color.black.opacity(0.55), in: Circle())
                 .overlay(
                     Circle()
-                        .stroke(IslandTheme.gold.opacity(0.28), lineWidth: 0.6)
+                        .stroke(UsageTheme.gold.opacity(0.28), lineWidth: 0.6)
                 )
         }
         .buttonStyle(.plain)
         .help(help)
-        // Keep island expand/collapse from stealing the click.
+        // Keep panel expand/collapse from stealing the click.
         .contentShape(Circle())
     }
 
@@ -164,17 +164,17 @@ struct UsageOverviewView: View {
         } label: {
             Image(systemName: "gearshape.fill")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(IslandTheme.goldSoft.opacity(0.92))
+                .foregroundStyle(UsageTheme.goldSoft.opacity(0.92))
                 .frame(width: 18, height: 18)
                 .background(Color.black.opacity(0.45), in: Circle())
                 .overlay(
                     Circle()
-                        .stroke(IslandTheme.gold.opacity(0.28), lineWidth: 0.6)
+                        .stroke(UsageTheme.gold.opacity(0.28), lineWidth: 0.6)
                 )
         }
         .buttonStyle(.plain)
         .help("设置")
-        // Keep island expand/collapse from stealing the click.
+        // Keep panel expand/collapse from stealing the click.
         .contentShape(Circle())
     }
 
@@ -236,7 +236,7 @@ struct UsageOverviewView: View {
             header("任务", width: 32)
         }
         .font(.system(size: 10, weight: .semibold))
-        .foregroundStyle(IslandTheme.muted.opacity(0.78))
+        .foregroundStyle(UsageTheme.muted.opacity(0.78))
     }
 
     private func header(_ text: String, width: CGFloat) -> some View {
@@ -260,7 +260,7 @@ struct UsageOverviewView: View {
                 SourceBadge(source: source)
                 if (snapshot?.tasks.count ?? 0) > 0 {
                     Circle()
-                        .fill(IslandTheme.healthy)
+                        .fill(UsageTheme.healthy)
                         .frame(width: 6, height: 6)
                         .offset(x: 2, y: -2)
                 }
@@ -337,7 +337,7 @@ struct UsageOverviewView: View {
                 ModelBadge(modelKey: breakdown.modelKey, source: source)
                 if recentlyActive {
                     Circle()
-                        .fill(IslandTheme.healthy)
+                        .fill(UsageTheme.healthy)
                         .frame(width: 6, height: 6)
                         .offset(x: 2, y: -2)
                 }
@@ -440,7 +440,7 @@ struct UsageOverviewView: View {
             }
         }
         .frame(width: 80)
-        .islandReadable()
+        .usageReadable()
     }
 
     private func weekCell(
@@ -464,7 +464,7 @@ struct UsageOverviewView: View {
             .minimumScaleFactor(0.75)
         }
         .frame(width: 56)
-        .islandReadable()
+        .usageReadable()
     }
 
     private func shareWeekCell(
@@ -507,7 +507,7 @@ struct UsageOverviewView: View {
             }
         }
         .frame(width: 56)
-        .islandReadable()
+        .usageReadable()
     }
 
     private func usageAvailable(_ snapshot: SourceSnapshot?) -> Bool {
@@ -519,24 +519,24 @@ struct UsageOverviewView: View {
 
     private func sourceColor(_ source: UsageSource) -> Color {
         switch source {
-        case .codex: IslandTheme.goldBright
-        case .opencode: IslandTheme.openCode
-        case .grok: IslandTheme.grok
+        case .codex: UsageTheme.goldBright
+        case .opencode: UsageTheme.openCode
+        case .grok: UsageTheme.grok
         }
     }
 
     private func modelColor(_ key: String, source: UsageSource) -> Color {
         switch key.lowercased() {
-        case "sol": return IslandTheme.goldBright
-        case "luna": return IslandTheme.violet
-        case "terra": return IslandTheme.healthy
+        case "sol": return UsageTheme.goldBright
+        case "luna": return UsageTheme.violet
+        case "terra": return UsageTheme.healthy
         default: return sourceColor(source).opacity(0.9)
         }
     }
 }
 
-struct ExpandedIslandView: View {
-    @ObservedObject var store: IslandStore
+struct ExpandedUsageView: View {
+    @ObservedObject var store: UsageStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -557,7 +557,7 @@ struct ExpandedIslandView: View {
 struct ExpandedTasksView: View {
     let snapshot: UnifiedSnapshot
 
-    private var runningTasks: [IslandTask] {
+    private var runningTasks: [UsageTask] {
         snapshot.allTasks
     }
 
@@ -566,23 +566,23 @@ struct ExpandedTasksView: View {
             HStack(spacing: 5) {
                 Text("正在执行")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(IslandTheme.muted)
+                    .foregroundStyle(UsageTheme.muted)
                 if !runningTasks.isEmpty {
                     Text("\(runningTasks.count)")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(IslandTheme.goldBright)
+                        .foregroundStyle(UsageTheme.goldBright)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(IslandTheme.gold.opacity(0.2), in: Capsule())
+                        .background(UsageTheme.gold.opacity(0.2), in: Capsule())
                 }
             }
-            .islandReadable()
+            .usageReadable()
 
             if runningTasks.isEmpty {
                 Text("暂无运行中的任务")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(IslandTheme.muted.opacity(0.6))
-                    .islandReadable()
+                    .foregroundStyle(UsageTheme.muted.opacity(0.6))
+                    .usageReadable()
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .center)
             } else {
                 let displayTasks = Array(runningTasks.prefix(4))
@@ -595,27 +595,27 @@ struct ExpandedTasksView: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
-            IslandTheme.card.opacity(0.72),
+            UsageTheme.card.opacity(0.72),
             in: RoundedRectangle(cornerRadius: 8, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(IslandTheme.gold.opacity(0.14), lineWidth: 0.6)
+                .stroke(UsageTheme.gold.opacity(0.14), lineWidth: 0.6)
         )
     }
 
-    private func taskRow(_ task: IslandTask) -> some View {
+    private func taskRow(_ task: UsageTask) -> some View {
         let color = sourceColor(task.source)
         return HStack(spacing: 5) {
             Circle()
-                .fill(IslandTheme.healthy)
+                .fill(UsageTheme.healthy)
                 .frame(width: 6, height: 6)
             SourceBadge(source: task.source)
             Text(task.title.isEmpty ? String(task.id.prefix(8)) : task.title)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .islandReadable()
+                .usageReadable()
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 5)
@@ -632,9 +632,9 @@ struct ExpandedTasksView: View {
 
     private func sourceColor(_ source: UsageSource) -> Color {
         switch source {
-        case .codex: IslandTheme.goldBright
-        case .opencode: IslandTheme.openCode
-        case .grok: IslandTheme.grok
+        case .codex: UsageTheme.goldBright
+        case .opencode: UsageTheme.openCode
+        case .grok: UsageTheme.grok
         }
     }
 }

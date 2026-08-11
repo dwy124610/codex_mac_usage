@@ -77,7 +77,7 @@ public enum ResetFormatting {
         return "\(minutes)分"
     }
 
-    /// Shorter countdown for the compact island (larger type, less width).
+    /// Shorter countdown for the compact panel (larger type, less width).
     public static func verboseShort(_ resetsAt: Date, now: Date = Date()) -> String {
         let seconds = max(0, Int(resetsAt.timeIntervalSince(now)))
         let days = seconds / 86_400

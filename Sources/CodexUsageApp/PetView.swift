@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 enum PetImageLoader {
     static func image(for state: PetState) -> NSImage? {
@@ -21,7 +21,7 @@ enum PetImageLoader {
                 .deletingLastPathComponent()
                 .appendingPathComponent("Resources/zhumi/\(name)"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("Sources/CodexIslandApp/Resources/zhumi/\(name)"),
+                .appendingPathComponent("Sources/CodexUsageApp/Resources/zhumi/\(name)"),
         ]
         for url in candidates {
             if let image = NSImage(contentsOf: url) { return image }
@@ -41,7 +41,7 @@ struct PetView: View {
                     .aspectRatio(contentMode: .fit)
             } else {
                 ZStack {
-                    Circle().fill(IslandTheme.lacquerMid)
+                    Circle().fill(UsageTheme.lacquerMid)
                     Text(fallbackGlyph)
                         .font(.system(size: 28))
                 }

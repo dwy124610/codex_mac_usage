@@ -9,7 +9,7 @@ public enum TasksCollector {
     public static func collect(
         codexHome: URL = AppPaths.defaults().codexHome,
         now: Date = Date()
-    ) -> ([IslandTask], CollectorHealth) {
+    ) -> ([UsageTask], CollectorHealth) {
         collectFromLocalSessions(codexHome: codexHome, now: now)
     }
 
@@ -21,7 +21,7 @@ public enum TasksCollector {
         codexHome: URL,
         now: Date = Date(),
         fileManager: FileManager = .default
-    ) -> ([IslandTask], CollectorHealth) {
+    ) -> ([UsageTask], CollectorHealth) {
         let sessionsRoot = codexHome.appendingPathComponent("sessions", isDirectory: true)
         guard fileManager.fileExists(atPath: sessionsRoot.path) else {
             return (
@@ -32,7 +32,7 @@ public enum TasksCollector {
 
         let titles = loadThreadTitles(codexHome: codexHome, fileManager: fileManager)
         let cutoff = now.addingTimeInterval(-localWriteWindow)
-        var tasks: [IslandTask] = []
+        var tasks: [UsageTask] = []
         var seenIDs = Set<String>()
 
         let enumerator = fileManager.enumerator(
@@ -68,7 +68,7 @@ public enum TasksCollector {
             }
 
             tasks.append(
-                IslandTask(
+                UsageTask(
                     id: sessionID,
                     title: title,
                     startedAt: min(started, mtime),

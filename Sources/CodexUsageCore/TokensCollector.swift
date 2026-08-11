@@ -107,7 +107,7 @@ public final class TokensCollector: @unchecked Sendable {
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
         home
-            .appendingPathComponent("Library/Application Support/CodexIsland", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/CodexUsage", isDirectory: true)
             .appendingPathComponent("token-index-v2.json")
     }
 

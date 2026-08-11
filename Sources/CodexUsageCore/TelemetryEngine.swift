@@ -9,7 +9,7 @@ public struct TelemetryEngine: Sendable {
         self.tokens = tokens
     }
 
-    public func poll(now: Date = Date()) -> IslandSnapshot {
+    public func poll(now: Date = Date()) -> UsageSnapshot {
         let (usage, minuteUsage, hourSummary, tokensHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
         let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
         let quota = sessionQuota ?? QuotaSnapshot()
@@ -24,7 +24,7 @@ public struct TelemetryEngine: Sendable {
             codexHome: paths.codexHome,
             now: now
         )
-        return IslandSnapshot(
+        return UsageSnapshot(
             observedAt: now,
             quota: quota,
             rollingUsage: usage,

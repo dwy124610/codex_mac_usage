@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import CodexIslandCore
+import CodexUsageCore
 
 enum ChartFilter: String, CaseIterable {
     case all
@@ -156,7 +156,7 @@ struct UsageChartView: View {
                         : "暂无\(period.label)趋势"
                 )
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(IslandTheme.muted.opacity(0.7))
+                    .foregroundStyle(UsageTheme.muted.opacity(0.7))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
                 chart
@@ -165,12 +165,12 @@ struct UsageChartView: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 6)
         .background(
-            IslandTheme.card.opacity(0.82),
+            UsageTheme.card.opacity(0.82),
             in: RoundedRectangle(cornerRadius: 8, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(IslandTheme.gold.opacity(0.14), lineWidth: 0.6)
+                .stroke(UsageTheme.gold.opacity(0.14), lineWidth: 0.6)
         )
         .onChange(of: availableFilters) { _, filters in
             if !filters.contains(sourceFilter) {
@@ -196,7 +196,7 @@ struct UsageChartView: View {
                 )
                 if !unavailableVisibleSources.isEmpty {
                     Text("· 保留上次结果")
-                        .foregroundStyle(IslandTheme.warning)
+                        .foregroundStyle(UsageTheme.warning)
                 }
                 Spacer(minLength: 4)
                 periodChips
@@ -214,7 +214,7 @@ struct UsageChartView: View {
                 chipButton(
                     title: item.chipLabel,
                     selected: period == item,
-                    tint: IslandTheme.goldBright
+                    tint: UsageTheme.goldBright
                 ) {
                     period = item
                 }
@@ -228,7 +228,7 @@ struct UsageChartView: View {
                 chipButton(
                     title: item.chipLabel,
                     selected: sourceFilter == item,
-                    tint: item.source.map(color(for:)) ?? IslandTheme.goldBright
+                    tint: item.source.map(color(for:)) ?? UsageTheme.goldBright
                 ) {
                     sourceFilter = item
                 }
@@ -315,12 +315,12 @@ struct UsageChartView: View {
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
-                    .foregroundStyle(IslandTheme.gold.opacity(0.1))
+                    .foregroundStyle(UsageTheme.gold.opacity(0.1))
                 AxisValueLabel(anchor: .top) {
                     if let date = value.as(Date.self) {
                         Text(timeLabel(date))
                             .font(.system(size: 7, weight: .semibold))
-                            .foregroundStyle(IslandTheme.muted)
+                            .foregroundStyle(UsageTheme.muted)
                     }
                 }
             }
@@ -328,12 +328,12 @@ struct UsageChartView: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.35))
-                    .foregroundStyle(IslandTheme.gold.opacity(0.1))
+                    .foregroundStyle(UsageTheme.gold.opacity(0.1))
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(ResetFormatting.tokens(Int64(number)))
                             .font(.system(size: 7, weight: .semibold, design: .rounded))
-                            .foregroundStyle(IslandTheme.muted.opacity(0.85))
+                            .foregroundStyle(UsageTheme.muted.opacity(0.85))
                     }
                 }
             }
@@ -382,15 +382,15 @@ struct UsageChartView: View {
     }
 
     private var headerColor: Color {
-        guard let source = sourceFilter.source else { return IslandTheme.goldBright }
+        guard let source = sourceFilter.source else { return UsageTheme.goldBright }
         return color(for: source)
     }
 
     private func color(for source: UsageSource) -> Color {
         switch source {
-        case .codex: IslandTheme.goldBright
-        case .opencode: IslandTheme.openCode
-        case .grok: IslandTheme.grok
+        case .codex: UsageTheme.goldBright
+        case .opencode: UsageTheme.openCode
+        case .grok: UsageTheme.grok
         }
     }
 

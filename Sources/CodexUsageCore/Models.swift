@@ -125,7 +125,7 @@ public struct HourUsageSummary: Equatable, Sendable {
 
     public static let empty = HourUsageSummary()
 
-    /// Compact Chinese caption; designed to fit two lines in the island.
+    /// Compact Chinese caption; designed to fit two lines in the panel.
     public var caption: String {
         if totalTokens <= 0 {
             return "近1小时暂无用量"
@@ -154,7 +154,7 @@ public struct HourUsageSummary: Equatable, Sendable {
     }
 }
 
-public struct IslandTask: Equatable, Identifiable, Sendable {
+public struct UsageTask: Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
     public var startedAt: Date
@@ -221,13 +221,13 @@ public enum Freshness: String, Sendable {
     case missing
 }
 
-public struct IslandSnapshot: Equatable, Sendable {
+public struct UsageSnapshot: Equatable, Sendable {
     public var observedAt: Date
     public var quota: QuotaSnapshot
     public var rollingUsage: RollingUsage
     public var minuteUsage: [MinuteUsagePoint]
     public var hourSummary: HourUsageSummary
-    public var tasks: [IslandTask]
+    public var tasks: [UsageTask]
     public var health: [CollectorHealth]
 
     public init(
@@ -236,7 +236,7 @@ public struct IslandSnapshot: Equatable, Sendable {
         rollingUsage: RollingUsage,
         minuteUsage: [MinuteUsagePoint] = [],
         hourSummary: HourUsageSummary = .empty,
-        tasks: [IslandTask] = [],
+        tasks: [UsageTask] = [],
         health: [CollectorHealth] = []
     ) {
         self.observedAt = observedAt
@@ -257,7 +257,7 @@ public struct IslandSnapshot: Equatable, Sendable {
         return .missing
     }
 
-    public static func placeholder(now: Date = Date()) -> IslandSnapshot {
-        IslandSnapshot(observedAt: .distantPast, rollingUsage: .empty(now: now))
+    public static func placeholder(now: Date = Date()) -> UsageSnapshot {
+        UsageSnapshot(observedAt: .distantPast, rollingUsage: .empty(now: now))
     }
 }

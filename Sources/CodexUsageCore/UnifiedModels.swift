@@ -319,7 +319,7 @@ public struct SourceSnapshot: Equatable, Sendable {
     public var usageStatistics: SourceUsageStatistics
     /// Model-level breakdown (Codex sol/luna/…). Empty when not computed.
     public var modelBreakdowns: [ModelUsageBreakdown]
-    public var tasks: [IslandTask]
+    public var tasks: [UsageTask]
     public var health: [CollectorHealth]
 
     public init(
@@ -330,7 +330,7 @@ public struct SourceSnapshot: Equatable, Sendable {
         hourSummary: HourUsageSummary = .empty,
         usageStatistics: SourceUsageStatistics = .empty,
         modelBreakdowns: [ModelUsageBreakdown] = [],
-        tasks: [IslandTask] = [],
+        tasks: [UsageTask] = [],
         health: [CollectorHealth] = []
     ) {
         self.source = source
@@ -376,7 +376,7 @@ public struct SourceSnapshot: Equatable, Sendable {
             )
         }
 
-        var tasksByID: [String: IslandTask] = [:]
+        var tasksByID: [String: UsageTask] = [:]
         for task in snapshots.flatMap(\.tasks) {
             if let existing = tasksByID[task.id],
                existing.lastActivityAt >= task.lastActivityAt {
@@ -429,14 +429,14 @@ public struct UnifiedSnapshot: Equatable, Sendable {
     public var sources: [UsageSource: SourceSnapshot]
     public var combinedUsage: RollingUsage
     public var combinedMinuteUsage: [MinuteUsagePoint]
-    public var allTasks: [IslandTask]
+    public var allTasks: [UsageTask]
 
     public init(
         observedAt: Date,
         sources: [UsageSource: SourceSnapshot] = [:],
         combinedUsage: RollingUsage,
         combinedMinuteUsage: [MinuteUsagePoint] = [],
-        allTasks: [IslandTask] = []
+        allTasks: [UsageTask] = []
     ) {
         self.observedAt = observedAt
         self.sources = sources
@@ -471,7 +471,7 @@ public struct UnifiedSnapshot: Equatable, Sendable {
         }
     }
 
-    public func visibleTasks(limit: Int) -> [IslandTask] {
+    public func visibleTasks(limit: Int) -> [UsageTask] {
         guard limit > 0 else { return [] }
         let sorted = allTasks.sorted {
             if $0.lastActivityAt != $1.lastActivityAt {
@@ -487,7 +487,7 @@ public struct UnifiedSnapshot: Equatable, Sendable {
             return Array(sorted.prefix(limit))
         }
 
-        var selected: [IslandTask] = activeSources.compactMap { source in
+        var selected: [UsageTask] = activeSources.compactMap { source in
             sorted.first { $0.source == source }
         }
         let selectedIDs = Set(selected.map(\.id))
@@ -535,7 +535,7 @@ public struct UnifiedSnapshot: Equatable, Sendable {
         }
 
         var sources: [UsageSource: SourceSnapshot] = [:]
-        var allTasks: [IslandTask] = []
+        var allTasks: [UsageTask] = []
         var combinedUsage = first.rollingUsage
         var combinedMinute = first.minuteUsage
         var isFirst = true
