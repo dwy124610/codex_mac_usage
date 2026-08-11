@@ -197,7 +197,7 @@ public final class TokensCollector: @unchecked Sendable {
             return (nil, nil)
         }
         let newestCapture = current.map(\.capturedAt).max() ?? .distantPast
-        let isFresh = now.timeIntervalSince(newestCapture) <= QuotaCollector.freshness
+        let isFresh = now.timeIntervalSince(newestCapture) <= 15 * 60
         return (
             QuotaSnapshot(windows: current.map(\.window)),
             CollectorHealth(

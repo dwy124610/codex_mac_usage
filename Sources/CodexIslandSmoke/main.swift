@@ -6,7 +6,6 @@ struct CodexIslandSmoke {
     static func main() async throws {
         var failures = 0
         failures += runQuotaTests()
-        failures += runOpenCodeQuotaTests()
         failures += runOpenCodePathTests()
         failures += runOpenCodeCorruptionTests()
         failures += runSameSourceMergeTests()
@@ -60,25 +59,6 @@ struct CodexIslandSmoke {
     static func runQuotaTests() -> Int {
         var n = 0
         let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
-        let json = """
-        {"version":1,"preferredAccountKey":"fixture-account","accounts":{"fixture-account":[{"name":"session","windowMinutes":300,"entries":[{"capturedAt":"2026-07-27T11:59:00Z","resetsAt":"2026-07-27T16:00:00Z","usedPercent":23}]},{"name":"weekly","windowMinutes":10080,"entries":[{"capturedAt":"2026-07-27T11:58:00Z","resetsAt":"2026-08-02T12:00:00Z","usedPercent":41}]}]}}
-        """
-        let (snap, health) = QuotaCollector.parse(data: Data(json.utf8), now: now)
-        n += check(health.status == .ok, "quota health ok")
-        n += check(snap.percent(for: .fiveHour) == 23, "five_hour percent")
-        n += check(snap.percent(for: .weekly) == 41, "weekly percent")
-        n += check(snap.resetsAt(for: .weekly) != nil, "weekly resetsAt present")
-
-        let stale = """
-        {"version":1,"preferredAccountKey":"a","accounts":{"a":[{"name":"weekly","windowMinutes":10080,"entries":[{"capturedAt":"2026-07-27T11:00:00Z","resetsAt":"2026-08-02T12:00:00Z","usedPercent":10}]}]}}
-        """
-        let (snap2, health2) = QuotaCollector.parse(data: Data(stale.utf8), now: now)
-        n += check(snap2.percent(for: .weekly) == 10, "stale quota percent retained")
-        n += check(
-            snap2.resetsAt(for: .weekly) == ISO8601Parsing.date(from: "2026-08-02T12:00:00Z"),
-            "non-expired stale weekly reset retained"
-        )
-        n += check(health2.errorCode == .sourceUnavailable, "stale health code")
 
         let liveTokens = TokensCollector()
         let liveSession = """
@@ -99,60 +79,21 @@ struct CodexIslandSmoke {
                 at: quotaDirectory,
                 withIntermediateDirectories: true
             )
-            let historyURL = quotaDirectory.appendingPathComponent("codex.json")
-            try Data(stale.utf8).write(to: historyURL)
             let source = TelemetryEngine(
                 paths: AppPaths(
-                    codexBarHistory: historyURL,
-                    codexHome: quotaDirectory.appendingPathComponent("codex"),
-                    codexBarCLI: quotaDirectory.appendingPathComponent("missing-cli")
+                    codexHome: quotaDirectory.appendingPathComponent("codex")
                 ),
                 tokens: liveTokens
             ).pollSource(now: now)
             n += check(
                 source.quota?.percent(for: .weekly) == 12,
-                "telemetry prefers live session quota over stale history"
+                "telemetry uses live session quota"
             )
         } catch {
-            n += check(false, "create live Codex quota precedence fixture \(error)")
+            n += check(false, "create live Codex quota fixture \(error)")
         }
         try? FileManager.default.removeItem(at: quotaDirectory)
         print("quota fixtures ok")
-        return n
-    }
-
-    static func runOpenCodeQuotaTests() -> Int {
-        var n = 0
-        let now = ISO8601Parsing.date(from: "2026-07-28T00:00:00Z")!
-        let json = """
-        [{"provider":"opencodego","source":"local","usage":{"tertiary":{"resetsAt":"2026-08-26T15:13:59Z","windowMinutes":43200,"usedPercent":14.2},"secondary":{"resetsAt":"2026-08-02T23:59:59Z","windowMinutes":10080,"usedPercent":27.7},"primary":{"resetsAt":"2026-07-28T04:50:43Z","windowMinutes":300,"usedPercent":36.6},"updatedAt":"2026-07-27T23:59:09Z"}}]
-        """
-        let (snapshot, health) = OpenCodeQuotaCollector.parse(
-            data: Data(json.utf8),
-            now: now
-        )
-        n += check(health.status == .ok, "OpenCode quota health")
-        n += check(snapshot.percent(for: .fiveHour) == 36.6, "OpenCode five-hour quota")
-        n += check(snapshot.percent(for: .weekly) == 27.7, "OpenCode weekly quota")
-        n += check(
-            snapshot.resetsAt(for: .weekly) == ISO8601Parsing.date(from: "2026-08-02T23:59:59Z"),
-            "OpenCode weekly reset"
-        )
-        n += check(
-            !snapshot.windows.contains(where: { $0.usedPercent == 14.2 }),
-            "OpenCode monthly window excluded"
-        )
-
-        let stale = """
-        [{"provider":"opencodego","source":"local","usage":{"secondary":{"resetsAt":"2026-08-02T23:59:59Z","windowMinutes":10080,"usedPercent":27.7},"updatedAt":"2026-07-27T23:30:00Z"}}]
-        """
-        let (staleSnapshot, staleHealth) = OpenCodeQuotaCollector.parse(
-            data: Data(stale.utf8),
-            now: now
-        )
-        n += check(staleSnapshot.windows.isEmpty, "stale OpenCode quota dropped")
-        n += check(staleHealth.errorCode == .sourceUnavailable, "stale OpenCode quota health")
-        print("OpenCode quota fixtures ok")
         return n
     }
 
@@ -745,13 +686,6 @@ struct CodexIslandSmoke {
     static func runTaskTests() -> Int {
         var n = 0
         let now = ISO8601Parsing.date(from: "2026-07-27T12:00:00Z")!
-        let json = """
-        [{"id":"fixture-session","provider":"codex","state":"active","sessionName":"Build island","startedAt":"2026-07-27T11:59:30Z","lastActivityAt":"2026-07-27T11:59:50Z","pid":42},{"id":"stale","provider":"codex","state":"active","sessionName":"Old","lastActivityAt":"2026-07-27T11:50:00Z","pid":1},{"id":"other","provider":"claude","state":"active","lastActivityAt":"2026-07-27T11:59:50Z"}]
-        """
-        let (tasks, health) = TasksCollector.parse(data: Data(json.utf8), now: now)
-        n += check(health.status == .ok, "tasks health")
-        n += check(tasks.count == 1, "tasks count \(tasks.count)")
-        n += check(tasks.first?.title == "Build island", "task title")
         n += check(TitleSanitizer.sanitize("path/x") == "", "sanitize path")
 
         // Local session fallback: recent mtime + session_index thread_name (Codex Desktop / no CodexBar).
@@ -803,11 +737,10 @@ struct CodexIslandSmoke {
 
         // Missing CLI falls back to local sessions instead of hard error.
         let (fallbackTasks, fallbackHealth) = TasksCollector.collect(
-            cliURL: tmp.appendingPathComponent("missing-cli"),
             codexHome: tmp,
             now: now
         )
-        n += check(fallbackHealth.status == .ok, "missing CLI still ok via local fallback")
+        n += check(fallbackHealth.status == .ok, "local session collector ok")
         n += check(fallbackTasks.isEmpty, "empty home yields no tasks")
 
         print("task fixtures ok")
@@ -1216,9 +1149,7 @@ struct CodexIslandSmoke {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let paths = AppPaths(
-            codexBarHistory: missing.appendingPathComponent("codex.json"),
-            codexHome: missing.appendingPathComponent("codex"),
-            codexBarCLI: missing.appendingPathComponent("CodexBarCLI")
+            codexHome: missing.appendingPathComponent("codex")
         )
         let coordinator = UsageCoordinator(
             paths: paths,
@@ -1543,13 +1474,10 @@ struct CodexIslandSmoke {
         var n = 0
         let paths = AppPaths.defaults()
         let now = Date()
-        let (quota, qHealth) = QuotaCollector.read(fileURL: paths.codexBarHistory, now: now)
-        print("live quota health=\(qHealth.status.rawValue) windows=\(quota.windows.map { "\($0.kind.rawValue):\($0.usedPercent)" })")
-        n += check(qHealth.status == .ok || qHealth.errorCode != nil, "live quota returned health")
 
-        let (tasks, tHealth) = TasksCollector.collect(cliURL: paths.codexBarCLI, now: now)
+        let (tasks, tHealth) = TasksCollector.collect(codexHome: paths.codexHome, now: now)
         print("live tasks health=\(tHealth.status.rawValue) running=\(tasks.count) titles=\(tasks.map(\.title))")
-        n += check(tHealth.status == .ok, "live CodexBarCLI sessions")
+        n += check(tHealth.status == .ok, "live local session tasks")
 
         // Token scan can be heavy; only sample today's folder via a bounded collector call with timeout feel.
         let started = Date()

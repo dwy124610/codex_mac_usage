@@ -26,7 +26,7 @@
 
 | 来源 | 说明 | 数据位置 |
 |------|------|----------|
-| Codex | 配额、Token、费用、运行任务 | CodexBar history + `~/.codex` sessions |
+| Codex | 配额、Token、费用、运行任务 | `~/.codex` sessions |
 | OpenCode | Token、费用（默认关闭，可在设置中开启） | 本地 SQLite（自动检测路径） |
 | Grok | Token、费用 | Grok Gateway 计费 API |
 
@@ -47,9 +47,7 @@
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
 | 开机自启动 | 开 | 登录时自动启动（SMAppService） |
-| CodexBar history | `~/Library/Application Support/CodexBar/` | CodexBar 历史记录目录 |
 | CODEX_HOME | `~/.codex` | Codex 会话目录 |
-| CodexBarCLI | `~/bin/codexbar-cli` | CodexBar 命令行工具 |
 | Poll interval (sec) | 30 | 采集轮询间隔，5–60 秒可调 |
 
 修改后点击 **Save & Refresh** 生效。
@@ -70,7 +68,6 @@
 - macOS 14+
 - Swift 6（构建）
 - sqlite3（`brew install sqlite3`）
-- CodexBar（Codex 来源需要）
 
 ## 构建与运行
 

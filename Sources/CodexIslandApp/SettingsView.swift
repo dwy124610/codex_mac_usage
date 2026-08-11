@@ -42,9 +42,7 @@ struct SettingsView: View {
             Text("全局快捷键：⌃D 显示 / 隐藏灵动岛")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            TextField("CodexBar history", text: $store.historyPath)
             TextField("CODEX_HOME", text: $store.codexHomePath)
-            TextField("CodexBarCLI", text: $store.cliPath)
             HStack {
                 Text("Poll interval (sec)")
                 Slider(value: $store.pollIntervalSeconds, in: 5 ... 60, step: 1)

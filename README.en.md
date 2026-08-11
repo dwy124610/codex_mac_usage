@@ -26,7 +26,7 @@
 
 | Source | What's shown | Where data comes from |
 |--------|--------------|-----------------------|
-| Codex | Quota, tokens, cost, running tasks | CodexBar history + `~/.codex` sessions |
+| Codex | Quota, tokens, cost, running tasks | `~/.codex` sessions |
 | OpenCode | Tokens, cost (off by default, enable in Settings) | Local SQLite (auto-detected) |
 | Grok | Tokens, cost | Grok Gateway billing API |
 
@@ -47,9 +47,7 @@ Click the menu bar icon → **Settings…** (⌘,). Three tabs:
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Launch at login | On | Auto-start at login (SMAppService) |
-| CodexBar history | `~/Library/Application Support/CodexBar/` | CodexBar history directory |
 | CODEX_HOME | `~/.codex` | Codex sessions directory |
-| CodexBarCLI | `~/bin/codexbar-cli` | CodexBar CLI tool |
 | Poll interval (sec) | 30 | Collector poll interval, 5–60 s |
 
 Click **Save & Refresh** to apply changes.
@@ -70,7 +68,6 @@ Click **Save & Refresh** to apply changes.
 - macOS 14+
 - Swift 6 (build)
 - sqlite3 (`brew install sqlite3`)
-- CodexBar (required for the Codex source)
 
 ## Build & Run
 

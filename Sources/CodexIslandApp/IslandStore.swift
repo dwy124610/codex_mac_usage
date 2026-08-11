@@ -10,9 +10,7 @@ final class IslandStore: ObservableObject {
     @Published var isExpanded: Bool = false
     @Published var isIslandVisible: Bool = true
     @Published var pollIntervalSeconds: Double
-    @Published var historyPath: String
     @Published var codexHomePath: String
-    @Published var cliPath: String
     @Published var launchAtLoginEnabled: Bool
     @Published var codexEnabled: Bool
     @Published var openCodeEnabled: Bool
@@ -70,12 +68,8 @@ final class IslandStore: ObservableObject {
         isCalibrating = !tokens.loadedPersistentIndex
 
         let defaultsPaths = AppPaths.defaults()
-        let hPath = defaults.string(forKey: "historyPath") ?? defaultsPaths.codexBarHistory.path
         let cPath = defaults.string(forKey: "codexHomePath") ?? defaultsPaths.codexHome.path
-        let clPath = defaults.string(forKey: "cliPath") ?? defaultsPaths.codexBarCLI.path
-        historyPath = hPath
         codexHomePath = cPath
-        cliPath = clPath
         pollIntervalSeconds = defaults.object(forKey: "pollInterval") as? Double ?? 10
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
 
@@ -101,9 +95,7 @@ final class IslandStore: ObservableObject {
         grokEnabled = resolvedGrok
 
         let paths = AppPaths(
-            codexBarHistory: URL(fileURLWithPath: hPath),
-            codexHome: URL(fileURLWithPath: cPath),
-            codexBarCLI: URL(fileURLWithPath: clPath)
+            codexHome: URL(fileURLWithPath: cPath)
         )
         let ocCollector = OpenCodeCollector()
         if ocEnabled {
@@ -160,9 +152,7 @@ final class IslandStore: ObservableObject {
     }
 
     func applySettings() {
-        defaults.set(historyPath, forKey: "historyPath")
         defaults.set(codexHomePath, forKey: "codexHomePath")
-        defaults.set(cliPath, forKey: "cliPath")
         defaults.set(pollIntervalSeconds, forKey: "pollInterval")
         defaults.set(codexEnabled, forKey: "codexEnabled")
         defaults.set(openCodeEnabled, forKey: "openCodeEnabled")
@@ -172,7 +162,6 @@ final class IslandStore: ObservableObject {
         launchAtLoginEnabled = LaunchAtLogin.isEnabled
         Task {
             let path = openCodeEnabled ? (openCodeDBPath.isEmpty ? nil : openCodeDBPath) : nil
-            await coordinator.setCLIPath(cliPath)
             await coordinator.setCodexEnabled(codexEnabled)
             await coordinator.setOpenCodeEnabled(openCodeEnabled, databasePath: path)
             await coordinator.setGrokEnabled(grokEnabled)

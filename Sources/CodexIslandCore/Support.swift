@@ -1,23 +1,14 @@
 import Foundation
 
 public struct AppPaths: Equatable, Sendable {
-    public var codexBarHistory: URL
     public var codexHome: URL
-    public var codexBarCLI: URL
 
-    public init(codexBarHistory: URL, codexHome: URL, codexBarCLI: URL) {
-        self.codexBarHistory = codexBarHistory
+    public init(codexHome: URL) {
         self.codexHome = codexHome
-        self.codexBarCLI = codexBarCLI
     }
 
     public static func defaults(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> AppPaths {
-        AppPaths(
-            codexBarHistory: home
-                .appendingPathComponent("Library/Application Support/com.steipete.codexbar/history/codex.json"),
-            codexHome: home.appendingPathComponent(".codex"),
-            codexBarCLI: URL(fileURLWithPath: "/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI")
-        )
+        AppPaths(codexHome: home.appendingPathComponent(".codex"))
     }
 }
 

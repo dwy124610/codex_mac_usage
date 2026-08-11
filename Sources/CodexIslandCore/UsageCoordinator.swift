@@ -4,7 +4,6 @@ public actor UsageCoordinator {
     public let codexEngine: TelemetryEngine
     public let openCodeCollector: OpenCodeCollector
     public let supplementalOpenCodeCollector: OpenCodeCollector?
-    public let openCodeQuotaCollector: OpenCodeQuotaCollector
     public let grokCollector: GrokCollector
     public var codexEnabled: Bool
     public var openCodeEnabled: Bool
@@ -16,7 +15,6 @@ public actor UsageCoordinator {
         paths: AppPaths = .defaults(),
         tokens: TokensCollector = TokensCollector(),
         openCodeCollector: OpenCodeCollector = OpenCodeCollector(),
-        openCodeQuotaCollector: OpenCodeQuotaCollector? = nil,
         grokCollector: GrokCollector = GrokCollector(),
         codexEnabled: Bool = true,
         openCodeEnabled: Bool = true,
@@ -29,8 +27,6 @@ public actor UsageCoordinator {
         self.codexEngine = TelemetryEngine(paths: paths, tokens: tokens)
         self.openCodeCollector = openCodeCollector
         self.supplementalOpenCodeCollector = supplementalOpenCodeCollector
-        self.openCodeQuotaCollector = openCodeQuotaCollector
-            ?? OpenCodeQuotaCollector(cliURL: paths.codexBarCLI)
         self.grokCollector = grokCollector
         self.codexEnabled = codexEnabled
         self.openCodeEnabled = openCodeEnabled
@@ -48,7 +44,6 @@ public actor UsageCoordinator {
 
         let openCodeSnap: SourceSnapshot?
         if openCodeEnabled {
-            async let quotaResult = openCodeQuotaCollector.collect(now: now)
             if openCodeCollector.dbPath == nil {
                 _ = openCodeCollector.openDatabase(userDefinedPath: openCodeDBPath)
             }
@@ -76,12 +71,8 @@ public actor UsageCoordinator {
                     )
                 }
             }
-            var snapshot = SourceSnapshot.mergeSameSource(snapshots, now: now)
+            let snapshot = SourceSnapshot.mergeSameSource(snapshots, now: now)
                 ?? snapshots[0]
-            let (quota, quotaHealth) = await quotaResult
-            snapshot.quota = quota
-            snapshot.health.removeAll { $0.collector == .quota }
-            snapshot.health.append(quotaHealth)
             openCodeSnap = snapshot
         } else {
             openCodeSnap = nil
@@ -124,9 +115,5 @@ public actor UsageCoordinator {
 
     public func setGrokEnabled(_ enabled: Bool) {
         grokEnabled = enabled
-    }
-
-    public func setCLIPath(_ path: String) async {
-        await openCodeQuotaCollector.setCLIURL(URL(fileURLWithPath: path))
     }
 }

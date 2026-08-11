@@ -11,15 +11,16 @@ public struct TelemetryEngine: Sendable {
 
     public func poll(now: Date = Date()) -> IslandSnapshot {
         let (usage, minuteUsage, hourSummary, tokensHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
-        let (historyQuota, historyQuotaHealth) = QuotaCollector.read(
-            fileURL: paths.codexBarHistory,
-            now: now
-        )
         let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
-        let quota = sessionQuota ?? historyQuota
-        let quotaHealth = sessionQuotaHealth ?? historyQuotaHealth
+        let quota = sessionQuota ?? QuotaSnapshot()
+        let quotaHealth = sessionQuotaHealth
+            ?? CollectorHealth(
+                collector: .quota,
+                status: .error,
+                checkedAt: now,
+                errorCode: .sourceUnavailable
+            )
         let (tasks, tasksHealth) = TasksCollector.collect(
-            cliURL: paths.codexBarCLI,
             codexHome: paths.codexHome,
             now: now
         )
@@ -38,15 +39,16 @@ public struct TelemetryEngine: Sendable {
         let (usage, minuteUsage, hourSummary, tokensHealth) = tokens.collect(codexHome: paths.codexHome, now: now)
         let usageStatistics = tokens.statistics(now: now)
         let modelBreakdowns = tokens.modelStatistics(now: now)
-        let (historyQuota, historyQuotaHealth) = QuotaCollector.read(
-            fileURL: paths.codexBarHistory,
-            now: now
-        )
         let (sessionQuota, sessionQuotaHealth) = tokens.latestQuota(now: now)
-        let quota = sessionQuota ?? historyQuota
-        let quotaHealth = sessionQuotaHealth ?? historyQuotaHealth
+        let quota = sessionQuota
+        let quotaHealth = sessionQuotaHealth
+            ?? CollectorHealth(
+                collector: .quota,
+                status: .error,
+                checkedAt: now,
+                errorCode: .sourceUnavailable
+            )
         let (tasks, tasksHealth) = TasksCollector.collect(
-            cliURL: paths.codexBarCLI,
             codexHome: paths.codexHome,
             now: now
         )
