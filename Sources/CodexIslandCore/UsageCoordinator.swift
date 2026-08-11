@@ -4,6 +4,7 @@ public actor UsageCoordinator {
     public let codexEngine: TelemetryEngine
     public let openCodeCollector: OpenCodeCollector
     public let supplementalOpenCodeCollector: OpenCodeCollector?
+    public let openCodeQuotaCollector: OpenCodeQuotaCollector
     public let grokCollector: GrokCollector
     public var codexEnabled: Bool
     public var openCodeEnabled: Bool
@@ -15,6 +16,7 @@ public actor UsageCoordinator {
         paths: AppPaths = .defaults(),
         tokens: TokensCollector = TokensCollector(),
         openCodeCollector: OpenCodeCollector = OpenCodeCollector(),
+        openCodeQuotaCollector: OpenCodeQuotaCollector? = nil,
         grokCollector: GrokCollector = GrokCollector(),
         codexEnabled: Bool = true,
         openCodeEnabled: Bool = true,
@@ -27,6 +29,10 @@ public actor UsageCoordinator {
         self.codexEngine = TelemetryEngine(paths: paths, tokens: tokens)
         self.openCodeCollector = openCodeCollector
         self.supplementalOpenCodeCollector = supplementalOpenCodeCollector
+        self.openCodeQuotaCollector = openCodeQuotaCollector
+            ?? OpenCodeQuotaCollector(
+                databaseURL: OpenCodePaths.discover()
+            )
         self.grokCollector = grokCollector
         self.codexEnabled = codexEnabled
         self.openCodeEnabled = openCodeEnabled
@@ -37,13 +43,14 @@ public actor UsageCoordinator {
     public func collect(now: Date) async -> UnifiedSnapshot {
         let codexSnap: SourceSnapshot?
         if codexEnabled {
-            codexSnap = await codexEngine.pollSource(now: now)
+            codexSnap = codexEngine.pollSource(now: now)
         } else {
             codexSnap = nil
         }
 
         let openCodeSnap: SourceSnapshot?
         if openCodeEnabled {
+            async let quotaResult = openCodeQuotaCollector.collect(now: now)
             if openCodeCollector.dbPath == nil {
                 _ = openCodeCollector.openDatabase(userDefinedPath: openCodeDBPath)
             }
@@ -73,7 +80,17 @@ public actor UsageCoordinator {
             }
             let snapshot = SourceSnapshot.mergeSameSource(snapshots, now: now)
                 ?? snapshots[0]
-            openCodeSnap = snapshot
+            let (quota, quotaHealth) = await quotaResult
+            openCodeSnap = SourceSnapshot(
+                source: .opencode,
+                quota: quota,
+                rollingUsage: snapshot.rollingUsage,
+                minuteUsage: snapshot.minuteUsage,
+                hourSummary: snapshot.hourSummary,
+                usageStatistics: snapshot.usageStatistics,
+                tasks: snapshot.tasks,
+                health: snapshot.health + [quotaHealth]
+            )
         } else {
             openCodeSnap = nil
         }
@@ -93,24 +110,32 @@ public actor UsageCoordinator {
         )
     }
 
-    public func setOpenCodeDBPath(_ path: String?) {
+    public func setOpenCodeDBPath(_ path: String?) async {
         openCodeDBPath = path
         if let path, !path.isEmpty {
             _ = openCodeCollector.openDatabase(userDefinedPath: path)
         }
+        await refreshQuotaDatabaseURL()
+    }
+
+    /// Point the quota collector at the effective database path (user-defined or discovered).
+    private func refreshQuotaDatabaseURL() async {
+        let path = openCodeDBPath.flatMap { $0.isEmpty ? nil : $0 }
+        await openCodeQuotaCollector.setDatabaseURL(OpenCodePaths.discover(userDefined: path))
     }
 
     public func setCodexEnabled(_ enabled: Bool) {
         codexEnabled = enabled
     }
 
-    public func setOpenCodeEnabled(_ enabled: Bool, databasePath: String?) {
+    public func setOpenCodeEnabled(_ enabled: Bool, databasePath: String?) async {
         openCodeEnabled = enabled
         openCodeDBPath = databasePath
         guard enabled else { return }
         _ = openCodeCollector.openDatabase(
             userDefinedPath: databasePath.flatMap { $0.isEmpty ? nil : $0 }
         )
+        await refreshQuotaDatabaseURL()
     }
 
     public func setGrokEnabled(_ enabled: Bool) {

@@ -6,6 +6,7 @@ struct CodexIslandSmoke {
     static func main() async throws {
         var failures = 0
         failures += runQuotaTests()
+        failures += await runOpenCodeQuotaTests()
         failures += runOpenCodePathTests()
         failures += runOpenCodeCorruptionTests()
         failures += runSameSourceMergeTests()
@@ -94,6 +95,119 @@ struct CodexIslandSmoke {
         }
         try? FileManager.default.removeItem(at: quotaDirectory)
         print("quota fixtures ok")
+        return n
+    }
+
+    static func runOpenCodeQuotaTests() async -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-07-29T10:00:00Z")!
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return check(false, "create OpenCode quota fixture directory \(error)")
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        func ms(_ iso: String) -> Int64 {
+            Int64(ISO8601Parsing.date(from: iso)!.timeIntervalSince1970 * 1000)
+        }
+
+        // part + message tables (current opencode schema).
+        let dbURL = directory.appendingPathComponent("opencode.db")
+        let messages: [(String, Int64, String)] = [
+            ("m1", ms("2026-07-29T06:00:00Z"), "3.0"),
+            ("m2", ms("2026-07-29T09:00:00Z"), "1.5"),
+            ("m3", ms("2026-07-28T00:00:00Z"), "6.0"),
+            ("m4", ms("2026-07-25T00:00:00Z"), "99.0"),
+        ]
+        let partCosts: [String: String] = ["m1": "3.0", "m2": "1.5", "m3": "6.0", "m4": "99.0"]
+        var sql = "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);"
+        sql += "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, time_created INTEGER, data TEXT);"
+        for (id, created, _) in messages {
+            sql += "INSERT INTO message (id, session_id, time_created, data) VALUES ('\(id)','s1',\(created),'{\"providerID\":\"opencode-go\",\"role\":\"assistant\",\"cost\":3,\"time\":{\"created\":\(created)}}');"
+        }
+        for (id, cost) in partCosts {
+            let created = messages.first { $0.0 == id }!.1
+            sql += "INSERT INTO part (id, message_id, time_created, data) VALUES ('p\(id)','\(id)',\(created),'{\"type\":\"step-finish\",\"cost\":\(cost),\"time\":{\"created\":\(created)}}');"
+        }
+        let authURL = directory.appendingPathComponent("auth.json")
+        try? Data(#"{"opencode-go":{"key":"test-key"}}"#.utf8).write(to: authURL)
+        do {
+            try runSQLite(databaseURL: dbURL, sql: sql)
+        } catch {
+            return check(false, "seed OpenCode quota fixture \(error)")
+        }
+
+        let collector = OpenCodeQuotaCollector(databaseURL: dbURL, authURL: authURL)
+        let (quota, health) = await collector.collect(now: now)
+        n += check(health.status == .ok, "OpenCode local quota health")
+        n += check(
+            quota.percent(for: .fiveHour) == 37.5,
+            "OpenCode five-hour percent (3+1.5)/12"
+        )
+        n += check(
+            quota.percent(for: .weekly) == 35.0,
+            "OpenCode weekly percent (3+1.5+6)/30"
+        )
+        n += check(
+            quota.resetsAt(for: .fiveHour)
+                == ISO8601Parsing.date(from: "2026-07-29T11:00:00Z"),
+            "OpenCode five-hour reset = oldest session + 5h"
+        )
+        n += check(
+            quota.resetsAt(for: .weekly)
+                == ISO8601Parsing.date(from: "2026-08-03T00:00:00Z"),
+            "OpenCode weekly reset = UTC week end"
+        )
+
+        // message-only database (no part table) falls back to message costs.
+        let messageOnlyURL = directory.appendingPathComponent("message-only.db")
+        var messageSQL = "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);"
+        for (id, created, cost) in messages {
+            messageSQL += "INSERT INTO message (id, session_id, time_created, data) VALUES ('\(id)','s1',\(created),'{\"providerID\":\"opencode-go\",\"role\":\"assistant\",\"cost\":\(cost),\"time\":{\"created\":\(created)}}');"
+        }
+        do {
+            try runSQLite(databaseURL: messageOnlyURL, sql: messageSQL)
+        } catch {
+            return n + check(false, "seed message-only fixture \(error)")
+        }
+        let messageOnlyCollector = OpenCodeQuotaCollector(
+            databaseURL: messageOnlyURL,
+            authURL: authURL
+        )
+        let (moQuota, moHealth) = await messageOnlyCollector.collect(now: now)
+        n += check(moHealth.status == .ok, "message-only quota health")
+        n += check(
+            moQuota.percent(for: .weekly) == 35.0,
+            "message-only weekly percent"
+        )
+
+        // Empty database without auth → unavailable.
+        let emptyURL = directory.appendingPathComponent("empty.db")
+        do {
+            try runSQLite(
+                databaseURL: emptyURL,
+                sql: "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);"
+            )
+        } catch {
+            return n + check(false, "seed empty fixture \(error)")
+        }
+        let missingAuthURL = directory.appendingPathComponent("no-auth.json")
+        try? Data("{}".utf8).write(to: missingAuthURL)
+        let emptyCollector = OpenCodeQuotaCollector(
+            databaseURL: emptyURL,
+            authURL: missingAuthURL
+        )
+        let (emptyQuota, emptyHealth) = await emptyCollector.collect(now: now)
+        n += check(emptyQuota.windows.isEmpty, "empty OpenCode quota dropped")
+        n += check(
+            emptyHealth.errorCode == .sourceUnavailable,
+            "empty OpenCode quota health"
+        )
+
+        print("OpenCode quota fixtures ok")
         return n
     }
 
