@@ -12,9 +12,27 @@ public struct TokenEvent: Codable, Equatable, Sendable {
 }
 
 public final class TokensCollector: @unchecked Sendable {
+    /// Primary quota account; secondary model limits (e.g. `codex_bengalfox`) must
+    /// never override it, or the weekly percentage would show a fresh model's 0%.
+    private static let primaryLimitID = "codex"
+
     private struct QuotaEvent: Codable {
         var capturedAt: Date
         var window: QuotaWindow
+        var limitID: String = ""
+
+        init(capturedAt: Date, window: QuotaWindow, limitID: String = "") {
+            self.capturedAt = capturedAt
+            self.window = window
+            self.limitID = limitID
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            capturedAt = try container.decode(Date.self, forKey: .capturedAt)
+            window = try container.decode(QuotaWindow.self, forKey: .window)
+            limitID = try container.decodeIfPresent(String.self, forKey: .limitID) ?? ""
+        }
     }
 
     private struct Counters: Codable, Equatable {
@@ -64,10 +82,12 @@ public final class TokensCollector: @unchecked Sendable {
         var quotaEvents: [QuotaWindowKind: QuotaEvent]?
     }
 
+    // Version 5: quota events carry limit_id so secondary model limits (Spark)
+    // no longer overwrite the primary Codex account's weekly percentage.
     // Version 4: file identity uses inode only (not device:inode). APFS volume
     // remounts flipped the device id and split long-lived luna/sol sessions into
     // duplicate identities. Inode alone still survives sessions→archived moves.
-    private static let tokenSemanticsVersion = 4
+    private static let tokenSemanticsVersion = 5
 
     public init(indexURL: URL? = nil) {
         self.indexURL = indexURL
@@ -659,6 +679,7 @@ public final class TokensCollector: @unchecked Sendable {
 
     private func ingestQuota(payload: [String: Any], timestamp: Date) {
         guard let limits = payload["rate_limits"] as? [String: Any] else { return }
+        let limitID = (limits["limit_id"] as? String) ?? ""
         for key in ["primary", "secondary"] {
             guard
                 let raw = limits[key] as? [String: Any],
@@ -670,8 +691,13 @@ public final class TokensCollector: @unchecked Sendable {
                 let resetSeconds = doubleValue(raw["resets_at"])
             else { continue }
 
-            if let previous = quotaEvents[kind], previous.capturedAt >= timestamp {
-                continue
+            if let previous = quotaEvents[kind] {
+                let incomingIsPrimary = limitID == Self.primaryLimitID
+                let previousIsPrimary = previous.limitID == Self.primaryLimitID
+                // A secondary model limit (e.g. Spark) must not clobber the primary
+                // Codex account's quota, even when its event is newer.
+                if previousIsPrimary, !incomingIsPrimary { continue }
+                if !incomingIsPrimary, previous.capturedAt >= timestamp { continue }
             }
             quotaEvents[kind] = QuotaEvent(
                 capturedAt: timestamp,
@@ -679,7 +705,8 @@ public final class TokensCollector: @unchecked Sendable {
                     kind: kind,
                     usedPercent: percent,
                     resetsAt: Date(timeIntervalSince1970: resetSeconds)
-                )
+                ),
+                limitID: limitID
             )
         }
     }

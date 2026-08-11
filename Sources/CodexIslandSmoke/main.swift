@@ -6,6 +6,7 @@ struct CodexIslandSmoke {
     static func main() async throws {
         var failures = 0
         failures += runQuotaTests()
+        failures += runQuotaLimitPriorityTests()
         failures += await runOpenCodeQuotaTests()
         failures += runOpenCodePathTests()
         failures += runOpenCodeCorruptionTests()
@@ -95,6 +96,53 @@ struct CodexIslandSmoke {
         }
         try? FileManager.default.removeItem(at: quotaDirectory)
         print("quota fixtures ok")
+        return n
+    }
+
+    static func runQuotaLimitPriorityTests() -> Int {
+        var n = 0
+        let now = ISO8601Parsing.date(from: "2026-08-12T00:00:00Z")!
+        let tokens = TokensCollector()
+        // Primary account reports 71% at 08-10; a secondary model limit reports a
+        // fresh 0% at 08-11. The 0% must not override the primary 71%.
+        let older = """
+        {"timestamp":"2026-08-10T22:41:00Z","type":"event_msg","payload":{"type":"token_count","info":{},"rate_limits":{"limit_id":"codex","primary":{"used_percent":71.0,"window_minutes":10080,"resets_at":1786825787},"secondary":null}}}
+        """
+        let newerSpark = """
+        {"timestamp":"2026-08-11T23:42:00Z","type":"event_msg","payload":{"type":"token_count","info":{},"rate_limits":{"limit_id":"codex_bengalfox","primary":{"used_percent":0.0,"window_minutes":10080,"resets_at":1787096423},"secondary":null}}}
+        """
+        do {
+            try tokens.ingestJSONL(data: Data(older.utf8), now: now)
+            try tokens.ingestJSONL(data: Data(newerSpark.utf8), now: now)
+        } catch {
+            return n + check(false, "ingest quota priority fixture \(error)")
+        }
+        let (quota, health) = tokens.latestQuota(now: now)
+        n += check(
+            quota?.percent(for: .weekly) == 71.0,
+            "primary codex quota survives newer secondary limit"
+        )
+        n += check(
+            quota?.resetsAt(for: .weekly) == Date(timeIntervalSince1970: 1786825787),
+            "primary quota resetsAt retained"
+        )
+        n += check(health?.status == .error, "stale primary quota health")
+
+        // Reverse order: secondary appears first, then the primary account updates.
+        let sparkFirst = TokensCollector()
+        do {
+            try sparkFirst.ingestJSONL(data: Data(newerSpark.utf8), now: now)
+            try sparkFirst.ingestJSONL(data: Data(older.utf8), now: now)
+        } catch {
+            return n + check(false, "ingest quota priority fixture (reversed) \(error)")
+        }
+        let (quota2, _) = sparkFirst.latestQuota(now: now)
+        n += check(
+            quota2?.percent(for: .weekly) == 71.0,
+            "primary codex quota wins even when it arrives second"
+        )
+
+        print("quota limit priority fixtures ok")
         return n
     }
 
