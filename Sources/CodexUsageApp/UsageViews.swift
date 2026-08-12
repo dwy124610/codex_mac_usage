@@ -475,35 +475,43 @@ struct UsageOverviewView: View {
         showWeek: Bool
     ) -> some View {
         VStack(spacing: 1) {
-            Text(sharePercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(color.opacity(0.95))
-                .monospacedDigit()
-                .lineLimit(1)
-            if showWeek {
-                if let weeklyPercent {
-                    Text("周\(String(format: "%.0f%%", weeklyPercent))")
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .foregroundStyle(color.opacity(0.72))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                } else if let resetsAt {
-                    Text(ResetFormatting.countdownCompact(resetsAt, now: store.now))
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .foregroundStyle(color.opacity(0.72))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                } else {
-                    Text("周—")
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .foregroundStyle(color.opacity(0.5))
-                }
-            } else {
-                Text("·")
+            if showWeek, let weeklyPercent {
+                // Primary model row: big = weekly quota used (overall), small = this model's share.
+                Text(String(format: "%.0f%%", weeklyPercent))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(color.opacity(0.95))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Text(sharePercent.map { "占\(String(format: "%.0f%%", $0))" } ?? "·")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundStyle(color.opacity(0.3))
+                    .foregroundStyle(color.opacity(0.72))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                Text(sharePercent.map { String(format: "%.0f%%", $0) } ?? "—")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(color.opacity(0.95))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                if showWeek {
+                    if let resetsAt {
+                        Text(ResetFormatting.countdownCompact(resetsAt, now: store.now))
+                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                            .foregroundStyle(color.opacity(0.72))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    } else {
+                        Text("周—")
+                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                            .foregroundStyle(color.opacity(0.5))
+                    }
+                } else {
+                    Text("·")
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundStyle(color.opacity(0.3))
+                }
             }
         }
         .frame(width: 56)
