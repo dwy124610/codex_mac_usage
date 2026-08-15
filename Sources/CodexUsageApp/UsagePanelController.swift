@@ -55,9 +55,12 @@ final class UsagePanelController {
     }
 
     /// ⌘D — raise the panel above every window (statusBar level).
+    /// Changing the level of a desktop-layer window makes macOS remap its frame
+    /// (it can jump to the screen origin), so the frame is re-applied afterwards.
     func summon() {
         guard let panel else { return }
         panel.level = .statusBar
+        applyFrame(size: currentSize(), animated: false)
         panel.orderFrontRegardless()
         store.isUsageVisible = true
     }
@@ -67,6 +70,7 @@ final class UsagePanelController {
     func sendToBack() {
         guard let panel else { return }
         panel.level = Self.desktopLayer
+        applyFrame(size: currentSize(), animated: false)
         panel.orderFrontRegardless()
     }
 
@@ -77,6 +81,10 @@ final class UsagePanelController {
         } else {
             summon()
         }
+    }
+
+    private func currentSize() -> CGSize {
+        sizeForCurrentMode(rowCount: store.overviewRowCount)
     }
 
     func expand() {
@@ -137,7 +145,7 @@ final class UsagePanelController {
     }
 
     private func applyFrame(size: CGSize, animated: Bool) {
-        guard let panel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let panel, let screen = positioningScreen() else { return }
         let frame = notchFrame(on: screen, size: size)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
@@ -148,6 +156,16 @@ final class UsagePanelController {
         } else {
             panel.setFrame(frame, display: true)
         }
+    }
+
+    /// Screen for positioning: prefer the one under the mouse (a summon should
+    /// land where the user is looking), fall back to the main screen.
+    private func positioningScreen() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) {
+            return screen
+        }
+        return NSScreen.main ?? NSScreen.screens.first
     }
 
     private func notchFrame(on screen: NSScreen, size: CGSize) -> NSRect {
