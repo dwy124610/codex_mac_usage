@@ -15,9 +15,9 @@ final class UsagePanelController {
     private let panelWidth: CGFloat = 524
     private let compactPadding = CGSize(width: 0, height: 2)
 
-    /// Desktop-widget layer: below every normal window, above the wallpaper —
-    /// the panel is always "there", surfacing only when the desktop is shown.
-    private static let desktopLayer = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)))
+    /// Desktop-widget layer: above desktop icons, below every normal window.
+    /// +1 keeps Finder icons from covering the panel; still far below app windows.
+    private static let desktopLayer = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
 
     init(store: UsageStore) {
         self.store = store
@@ -146,7 +146,7 @@ final class UsagePanelController {
 
     private func applyFrame(size: CGSize, animated: Bool) {
         guard let panel, let screen = positioningScreen() else { return }
-        let frame = notchFrame(on: screen, size: size)
+        let frame = panelFrame(on: screen, size: size)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.18
@@ -168,13 +168,21 @@ final class UsagePanelController {
         return NSScreen.main ?? NSScreen.screens.first
     }
 
-    private func notchFrame(on screen: NSScreen, size: CGSize) -> NSRect {
+    /// Pin to the top-right of the *visible* frame so the system menu bar
+    /// (and the Dock) never cover the panel — `screen.frame` includes the
+    /// menu-bar strip, which sits above the desktop layer and clips the island.
+    private func panelFrame(on screen: NSScreen, size: CGSize) -> NSRect {
         let visible = screen.visibleFrame
-        let full = screen.frame
-        let topY = full.maxY - size.height - 1
-        let x = visible.maxX - size.width - 8
-        let clampedX = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        return NSRect(x: clampedX, y: topY, width: size.width, height: size.height)
+        let topGap: CGFloat = 4
+        let sideGap: CGFloat = 8
+        let x = visible.maxX - size.width - sideGap
+        let minX = visible.minX + sideGap
+        let maxX = visible.maxX - size.width - sideGap
+        let clampedX = maxX >= minX ? min(max(x, minX), maxX) : visible.minX + sideGap
+        // Always hang from visible.maxY so a tall expanded panel overflows
+        // toward the Dock, never back under the menu bar.
+        let y = visible.maxY - size.height - topGap
+        return NSRect(x: clampedX, y: y, width: size.width, height: size.height)
     }
 
     private func startHoverMonitor() {
