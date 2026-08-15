@@ -15,6 +15,10 @@ final class UsagePanelController {
     private let panelWidth: CGFloat = 524
     private let compactPadding = CGSize(width: 0, height: 2)
 
+    /// Desktop-widget layer: below every normal window, above the wallpaper —
+    /// the panel is always "there", surfacing only when the desktop is shown.
+    private static let desktopLayer = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)))
+
     init(store: UsageStore) {
         self.store = store
     }
@@ -27,7 +31,7 @@ final class UsagePanelController {
                 backing: .buffered,
                 defer: false
             )
-            panel.level = .statusBar
+            panel.level = Self.desktopLayer
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
             panel.isOpaque = false
             panel.backgroundColor = .clear
@@ -50,23 +54,28 @@ final class UsagePanelController {
         startHoverMonitor()
     }
 
-    func toggleVisibility() {
-        guard let panel else {
-            showCompact()
-            return
-        }
-        if panel.isVisible {
-            panel.orderOut(nil)
-            store.isUsageVisible = false
-            trackingTimer?.invalidate()
-            trackingTimer = nil
-            expanded = false
-            store.isExpanded = false
+    /// ⌘D — raise the panel above every window (statusBar level).
+    func summon() {
+        guard let panel else { return }
+        panel.level = .statusBar
+        panel.orderFrontRegardless()
+        store.isUsageVisible = true
+    }
+
+    /// ⌘D again — drop the panel back to the desktop layer, visible only when the
+    /// desktop is shown (F11 / 显示桌面), behind all normal windows.
+    func sendToBack() {
+        guard let panel else { return }
+        panel.level = Self.desktopLayer
+        panel.orderFrontRegardless()
+    }
+
+    /// Toggle between summoned-on-top and living-on-the-desktop-layer.
+    func summonOrSendBack() {
+        if panel?.level == .statusBar {
+            sendToBack()
         } else {
-            setExpanded(false, animated: false)
-            panel.orderFrontRegardless()
-            store.isUsageVisible = true
-            startHoverMonitor()
+            summon()
         }
     }
 

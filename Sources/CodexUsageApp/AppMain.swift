@@ -53,8 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func registerHotKey() {
         let key = GlobalHotKey()
-        key.registerControlD { [weak self] in
-            self?.notchController?.toggleVisibility()
+        key.registerCommandD { [weak self] in
+            self?.notchController?.summonOrSendBack()
         }
         hotKey = key
     }
@@ -72,11 +72,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Refresh", action: #selector(refresh), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "Expand Panel", action: #selector(expandUsage), keyEquivalent: "e"))
         let toggle = NSMenuItem(
-            title: "Show / Hide Panel (⌃D)",
-            action: #selector(toggleUsage),
+            title: "Bring to Front / Send to Back (⌘D)",
+            action: #selector(summonUsage),
             keyEquivalent: "d"
         )
-        toggle.keyEquivalentModifierMask = [.control]
+        toggle.keyEquivalentModifierMask = [.command]
         menu.addItem(toggle)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
@@ -94,8 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notchController?.expand()
     }
 
-    @objc private func toggleUsage() {
-        notchController?.toggleVisibility()
+    @objc private func summonUsage() {
+        notchController?.summonOrSendBack()
     }
 
     @objc private func openSettings() {

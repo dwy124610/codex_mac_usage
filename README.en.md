@@ -18,7 +18,7 @@
 - **Usage trends**: bucketed charts for the last 1 hour and 24 hours.
 - **Running tasks**: tracked live from local Codex / OpenCode sessions.
 - **Zhumi pet**: a tiny desktop companion that reacts to collector state (idle / waiting / working / focused); images are customizable.
-- **Global hotkey ⌃D**: show / hide the panel from anywhere.
+- **Global hotkey ⌘D**: summon the panel to the front; press again to drop it back to the desktop layer (after launch it lives at the lowest layer, visible only when the desktop is shown).
 - **Launch at login**: registered automatically on first launch (disable it in Settings).
 - **Resilient collectors**: when one collector fails, the last successful data is retained; other metrics stay unaffected.
 
@@ -36,7 +36,7 @@ All data is read locally — no network access is required at runtime (pet image
 
 - **Compact (default)**: weekly usage %, reset countdown, Zhumi pet, 24h tokens / cost.
 - **Expanded (hover)**: metric cards (today / last 1h / last 24h), per-model breakdown, usage charts, running task list.
-- **Menu bar**: Refresh / Expand Panel / Show-Hide Panel (⌃D) / Settings… / Quit.
+- **Menu bar**: Refresh / Expand Panel / Bring to Front (⌘D) / Settings… / Quit.
 
 ## Metric Reference
 
@@ -217,7 +217,7 @@ Menu bar icon → **Settings…** → General → turn off "Launch at login".
 
 ### What's the hotkey?
 
-`⌃D` (Control + D) toggles the panel. The menu bar also offers Show-Hide Panel and Refresh.
+`⌘D` (Command + D) summons the panel to the front; press again to send it back to the desktop layer (after launch it stays at the desktop layer, visible only when the desktop is shown). The menu bar also offers Bring to Front and Refresh.
 
 ### Can I customize the pet images?
 

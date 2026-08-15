@@ -39,7 +39,7 @@ struct SettingsView: View {
     private var generalSettings: some View {
         Form {
             Toggle("开机自启动", isOn: $store.launchAtLoginEnabled)
-            Text("全局快捷键：⌃D 显示 / 隐藏灵动岛")
+            Text("全局快捷键：⌘D 呼出到最前 / 回到桌面层（显示桌面时可见）")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             TextField("CODEX_HOME", text: $store.codexHomePath)
